@@ -1,0 +1,6 @@
+{
+  "name": "আলো ও ছায়া — Alo & Chhaya",
+  "description": "A hand-crafted 2D Bengali mythic lantern-action adventure across twilight river ghats, misty mangrove ruins, and a storm-lit terracotta temple.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
