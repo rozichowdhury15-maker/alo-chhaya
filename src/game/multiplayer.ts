@@ -52,9 +52,7 @@ interface SupabaseChannelLike {
     filter: Record<string, string>,
     callback: (payload: Record<string, unknown>) => void
   ) => SupabaseChannelLike;
-  subscribe: (
-    callback?: (status: string) => void
-  ) => SupabaseChannelLike;
+  subscribe: (callback?: (status: string) => void) => SupabaseChannelLike;
   track: (state: Record<string, unknown>) => Promise<unknown>;
   send: (payload: Record<string, unknown>) => Promise<unknown>;
   presenceState: () => Record<string, Array<Record<string, unknown>>>;
@@ -505,3 +503,4 @@ export class MultiplayerClient {
 }
 
 export const multiplayer = new MultiplayerClient();
+export const multiplayerClient = multiplayer;
