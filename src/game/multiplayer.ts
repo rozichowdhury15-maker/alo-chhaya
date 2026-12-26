@@ -1,6 +1,8 @@
-import { createClient, RealtimeChannel } from '@supabase/supabase-js';
-
-export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
+export type ConnectionStatus =
+  | 'disconnected'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting';
 
 export interface PlayerProfile {
   playerId: string;
@@ -15,7 +17,11 @@ export interface MultiplayerCallbacks {
   onOpponentReconnecting?: () => void;
   onOpponentRecovered?: () => void;
   onRoomCreated?: (data: { roomCode: string; role: 'host' | 'guest' }) => void;
-  onRoomJoined?: (data: { roomCode: string; role: 'host' | 'guest'; players?: PlayerProfile[] }) => void;
+  onRoomJoined?: (data: {
+    roomCode: string;
+    role: 'host' | 'guest';
+    players?: PlayerProfile[];
+  }) => void;
   onRoomState?: (state: unknown) => void;
   onRoomError?: (message: string) => void;
   onInviteReceived?: (data: { from: PlayerProfile; roomCode?: string }) => void;
@@ -32,10 +38,35 @@ export interface MultiplayerCallbacks {
 }
 
 const SUPABASE_URL = 'https://yvrommlvfjzqtbyfrjsq.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_ksuTI2y36rGlhDvJ3tDUxA_V3SMjntm';
+const SUPABASE_PUBLISHABLE_KEY =
+  'sb_publishable_ksuTI2y36rGlhDvJ3tDUxA_V3SMjntm';
+const SUPABASE_CDN =
+  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
 const STORAGE_KEY_PROFILE = 'alo_chhaya_player_profile_v1';
 const STORAGE_KEY_SESSION = 'alo_chhaya_session_id_v1';
+
+interface SupabaseChannelLike {
+  on: (
+    type: 'presence' | 'broadcast',
+    filter: Record<string, string>,
+    callback: (payload: Record<string, unknown>) => void
+  ) => SupabaseChannelLike;
+  subscribe: (
+    callback?: (status: string) => void
+  ) => SupabaseChannelLike;
+  track: (state: Record<string, unknown>) => Promise<unknown>;
+  send: (payload: Record<string, unknown>) => Promise<unknown>;
+  presenceState: () => Record<string, Array<Record<string, unknown>>>;
+}
+
+interface SupabaseClientLike {
+  channel: (
+    name: string,
+    opts?: Record<string, unknown>
+  ) => SupabaseChannelLike;
+  removeChannel: (channel: SupabaseChannelLike) => Promise<unknown>;
+}
 
 function randomId(prefix = 'p'): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
@@ -51,10 +82,12 @@ function loadOrCreateProfile(): PlayerProfile {
   } catch {
     // ignore storage errors
   }
+
   const profile: PlayerProfile = {
     playerId: randomId('player'),
     name: `Player_${Math.floor(1000 + Math.random() * 9000)}`,
   };
+
   try {
     window.localStorage?.setItem(STORAGE_KEY_PROFILE, JSON.stringify(profile));
   } catch {
@@ -64,28 +97,60 @@ function loadOrCreateProfile(): PlayerProfile {
 }
 
 export class MultiplayerClient {
-  private supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-    realtime: { params: { eventsPerSecond: 20 } },
-  });
-
+  private clientPromise: Promise<SupabaseClientLike | null> | null = null;
+  private client: SupabaseClientLike | null = null;
   private profile: PlayerProfile = loadOrCreateProfile();
   private sessionId: string = randomId('sess');
   private status: ConnectionStatus = 'disconnected';
   private callbacks: MultiplayerCallbacks = {};
   private roomCode: string | null = null;
   private role: 'host' | 'guest' = 'host';
-  private channel: RealtimeChannel | null = null;
-  private lobbyChannel: RealtimeChannel | null = null;
+  private channel: SupabaseChannelLike | null = null;
+  private lobbyChannel: SupabaseChannelLike | null = null;
   private chatHistory: unknown[] = [];
 
   constructor() {
     try {
       const savedSession = window.sessionStorage?.getItem(STORAGE_KEY_SESSION);
-      if (savedSession) this.sessionId = savedSession;
-      else window.sessionStorage?.setItem(STORAGE_KEY_SESSION, this.sessionId);
+      if (savedSession) {
+        this.sessionId = savedSession;
+      } else {
+        window.sessionStorage?.setItem(STORAGE_KEY_SESSION, this.sessionId);
+      }
     } catch {
       // ignore storage errors
     }
+  }
+
+  private async getClient(): Promise<SupabaseClientLike | null> {
+    if (this.client) return this.client;
+    if (this.clientPromise) return this.clientPromise;
+
+    this.clientPromise = (async () => {
+      try {
+        const mod = (await import(/* @vite-ignore */ SUPABASE_CDN)) as {
+          createClient?: (
+            url: string,
+            key: string,
+            options?: Record<string, unknown>
+          ) => SupabaseClientLike;
+        };
+        if (!mod?.createClient) return null;
+        const created = mod.createClient(
+          SUPABASE_URL,
+          SUPABASE_PUBLISHABLE_KEY,
+          {
+            realtime: { params: { eventsPerSecond: 20 } },
+          }
+        );
+        this.client = created;
+        return created;
+      } catch {
+        return null;
+      }
+    })();
+
+    return this.clientPromise;
   }
 
   public getProfile(): PlayerProfile {
@@ -113,36 +178,51 @@ export class MultiplayerClient {
     if (this.status === 'connected' || this.status === 'connecting') return;
     this.setStatus('connecting');
 
-    if (!this.lobbyChannel) {
-      this.lobbyChannel = this.supabase.channel('alo-chhaya:lobby', {
-        config: { presence: { key: this.profile.playerId } },
-      });
+    void (async () => {
+      const sb = await this.getClient();
+      if (!sb) {
+        this.setStatus('reconnecting');
+        return;
+      }
 
-      this.lobbyChannel
-        .on('broadcast', { event: 'signal' }, ({ payload }) => {
-          this.handleIncoming('signal', payload);
-        })
-        .subscribe((status) => {
-          if (status === 'SUBSCRIBED') {
-            this.setStatus('connected');
-            this.lobbyChannel?.track({
-              playerId: this.profile.playerId,
-              name: this.profile.name,
-              sessionId: this.sessionId,
-            });
-          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-            this.setStatus('reconnecting');
-          }
+      if (!this.lobbyChannel) {
+        const lobby = sb.channel('alo-chhaya:lobby', {
+          config: { presence: { key: this.profile.playerId } },
         });
-    } else {
-      this.setStatus('connected');
-    }
+
+        lobby
+          .on('broadcast', { event: 'signal' }, (raw) => {
+            const payload = raw.payload as
+              | { type?: string; data?: unknown }
+              | undefined;
+            if (payload?.type) {
+              this.handleIncoming(payload.type, payload.data);
+            }
+          })
+          .subscribe((status) => {
+            if (status === 'SUBSCRIBED') {
+              this.setStatus('connected');
+              void lobby.track({
+                playerId: this.profile.playerId,
+                name: this.profile.name,
+                sessionId: this.sessionId,
+              });
+            } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+              this.setStatus('reconnecting');
+            }
+          });
+
+        this.lobbyChannel = lobby;
+      } else {
+        this.setStatus('connected');
+      }
+    })();
   }
 
   public disconnect(): void {
     this.leaveRoom();
-    if (this.lobbyChannel) {
-      this.supabase.removeChannel(this.lobbyChannel);
+    if (this.client && this.lobbyChannel) {
+      void this.client.removeChannel(this.lobbyChannel);
       this.lobbyChannel = null;
     }
     this.setStatus('disconnected');
@@ -153,19 +233,25 @@ export class MultiplayerClient {
     if (!clean) return;
     this.profile = { ...this.profile, name: clean };
     try {
-      window.localStorage?.setItem(STORAGE_KEY_PROFILE, JSON.stringify(this.profile));
+      window.localStorage?.setItem(
+        STORAGE_KEY_PROFILE,
+        JSON.stringify(this.profile)
+      );
     } catch {
       // ignore storage errors
     }
-    this.lobbyChannel?.track({
-      playerId: this.profile.playerId,
-      name: this.profile.name,
-    });
+    if (this.lobbyChannel) {
+      void this.lobbyChannel.track({
+        playerId: this.profile.playerId,
+        name: this.profile.name,
+      });
+    }
   }
 
   public createRoom(customCode?: string): void {
-    this.connect();
-    const code = (customCode || Math.random().toString(36).slice(2, 7)).toUpperCase();
+    const code = (
+      customCode || Math.random().toString(36).slice(2, 7)
+    ).toUpperCase();
     this.role = 'host';
     this.attachRoomChannel(code, () => {
       this.callbacks.onRoomCreated?.({ roomCode: code, role: 'host' });
@@ -173,7 +259,6 @@ export class MultiplayerClient {
   }
 
   public joinRoom(code: string): void {
-    this.connect();
     const clean = code.trim().toUpperCase();
     if (!clean) {
       this.callbacks.onRoomError?.('Invalid room code');
@@ -193,61 +278,89 @@ export class MultiplayerClient {
   public leaveRoom(): void {
     if (this.channel) {
       this.sendEvent('player_left', { playerId: this.profile.playerId });
-      this.supabase.removeChannel(this.channel);
+      if (this.client) {
+        void this.client.removeChannel(this.channel);
+      }
       this.channel = null;
     }
     this.roomCode = null;
   }
 
   private attachRoomChannel(code: string, onSubscribed?: () => void): void {
-    if (this.channel) {
-      this.supabase.removeChannel(this.channel);
-      this.channel = null;
-    }
+    this.setStatus('connecting');
     this.roomCode = code;
 
-    const ch = this.supabase.channel(`alo-chhaya:room:${code}`, {
-      config: { presence: { key: this.profile.playerId } },
-    });
+    void (async () => {
+      const sb = await this.getClient();
+      if (!sb) {
+        this.setStatus('reconnecting');
+        this.callbacks.onRoomError?.('Realtime connection failed');
+        return;
+      }
 
-    ch.on('presence', { event: 'join' }, ({ key, newPresences }) => {
-      if (key === this.profile.playerId) return;
-      const first = newPresences?.[0] as { profile?: PlayerProfile; name?: string } | undefined;
-      this.callbacks.onOpponentJoined?.(
-        first?.profile ?? { playerId: key, name: first?.name || 'Opponent' }
-      );
-    })
-      .on('presence', { event: 'leave' }, ({ key }) => {
-        if (key !== this.profile.playerId) {
-          this.callbacks.onOpponentLeft?.();
-        }
-      })
-      .on('broadcast', { event: 'game_event' }, ({ payload }) => {
-        if (!payload || payload.senderId === this.profile.playerId) return;
-        this.handleIncoming(payload.type, payload.data);
-      })
-      .subscribe(async (status) => {
-        if (status === 'SUBSCRIBED') {
-          this.setStatus('connected');
-          await ch.track({
-            playerId: this.profile.playerId,
-            name: this.profile.name,
-            profile: this.profile,
-            role: this.role,
-          });
-          onSubscribed?.();
-        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          this.setStatus('reconnecting');
-        }
+      if (this.channel) {
+        void sb.removeChannel(this.channel);
+        this.channel = null;
+      }
+
+      const ch = sb.channel(`alo-chhaya:room:${code}`, {
+        config: { presence: { key: this.profile.playerId } },
       });
 
-    this.channel = ch;
+      ch.on('presence', { event: 'join' }, (raw) => {
+        const key = String(raw.key ?? '');
+        if (!key || key === this.profile.playerId) return;
+        const newPresences =
+          (raw.newPresences as Array<{
+            profile?: PlayerProfile;
+            name?: string;
+          }>) ?? [];
+        const first = newPresences[0];
+        this.callbacks.onOpponentJoined?.(
+          first?.profile ?? {
+            playerId: key,
+            name: first?.name || 'Opponent',
+          }
+        );
+      })
+        .on('presence', { event: 'leave' }, (raw) => {
+          const key = String(raw.key ?? '');
+          if (key && key !== this.profile.playerId) {
+            this.callbacks.onOpponentLeft?.();
+          }
+        })
+        .on('broadcast', { event: 'game_event' }, (raw) => {
+          const payload = raw.payload as
+            | { type?: string; data?: unknown; senderId?: string }
+            | undefined;
+          if (!payload || payload.senderId === this.profile.playerId) return;
+          if (payload.type) {
+            this.handleIncoming(payload.type, payload.data);
+          }
+        })
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            this.setStatus('connected');
+            void ch.track({
+              playerId: this.profile.playerId,
+              name: this.profile.name,
+              profile: this.profile,
+              role: this.role,
+            });
+            onSubscribed?.();
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            this.setStatus('reconnecting');
+          }
+        });
+
+      this.channel = ch;
+    })();
   }
 
   private sendEvent(type: string, data: unknown): void {
     const target = this.channel ?? this.lobbyChannel;
     if (!target) return;
-    target.send({
+    void target.send({
       type: 'broadcast',
       event: 'game_event',
       payload: {
@@ -273,13 +386,19 @@ export class MultiplayerClient {
         this.callbacks.onRoomState?.(data);
         break;
       case 'invite':
-        this.callbacks.onInviteReceived?.(data as { from: PlayerProfile; roomCode?: string });
+        this.callbacks.onInviteReceived?.(
+          data as { from: PlayerProfile; roomCode?: string }
+        );
         break;
       case 'invite_response':
-        this.callbacks.onInviteResponse?.(data as { accepted: boolean; from?: PlayerProfile });
+        this.callbacks.onInviteResponse?.(
+          data as { accepted: boolean; from?: PlayerProfile }
+        );
         break;
       case 'match_found':
-        this.callbacks.onMatchFound?.(data as { roomCode: string; opponent?: PlayerProfile });
+        this.callbacks.onMatchFound?.(
+          data as { roomCode: string; opponent?: PlayerProfile }
+        );
         break;
       case 'chat_message':
         this.chatHistory.push(data);
@@ -310,11 +429,19 @@ export class MultiplayerClient {
   }
 
   public sendInvite(targetPlayerId: string): void {
-    this.sendEvent('invite', { from: this.profile, targetPlayerId, roomCode: this.roomCode });
+    this.sendEvent('invite', {
+      from: this.profile,
+      targetPlayerId,
+      roomCode: this.roomCode,
+    });
   }
 
   public respondInvite(targetPlayerId: string, accepted: boolean): void {
-    this.sendEvent('invite_response', { from: this.profile, targetPlayerId, accepted });
+    this.sendEvent('invite_response', {
+      from: this.profile,
+      targetPlayerId,
+      accepted,
+    });
   }
 
   public sendRoomState(state: unknown): void {
@@ -330,7 +457,11 @@ export class MultiplayerClient {
   }
 
   public requestChatHistory(scope = 'room'): void {
-    this.callbacks.onChatHistory?.(this.chatHistory.filter((m) => (m as { scope?: string })?.scope === scope || scope === 'room'));
+    this.callbacks.onChatHistory?.(
+      this.chatHistory.filter(
+        (m) => (m as { scope?: string })?.scope === scope || scope === 'room'
+      )
+    );
   }
 
   public sendChatMessage(text: string, scope = 'room'): void {
@@ -366,7 +497,10 @@ export class MultiplayerClient {
   }
 
   public sendVoiceState(speaking: boolean): void {
-    this.sendEvent('voice_state', { playerId: this.profile.playerId, speaking });
+    this.sendEvent('voice_state', {
+      playerId: this.profile.playerId,
+      speaking,
+    });
   }
 }
 
