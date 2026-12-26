@@ -38,8 +38,7 @@ export interface MultiplayerCallbacks {
 }
 
 const SUPABASE_URL = 'https://yvrommlvfjzqtbyfrjsq.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY =
-  'sb_publishable_ksuTI2y36rGlhDvJ3tDUxA_V3SMjntm';
+const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
 const SUPABASE_CDN =
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
@@ -134,13 +133,9 @@ export class MultiplayerClient {
           ) => SupabaseClientLike;
         };
         if (!mod?.createClient) return null;
-        const created = mod.createClient(
-          SUPABASE_URL,
-          SUPABASE_PUBLISHABLE_KEY,
-          {
-            realtime: { params: { eventsPerSecond: 20 } },
-          }
-        );
+        const created = mod.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+          realtime: { params: { eventsPerSecond: 20 } },
+        });
         this.client = created;
         return created;
       } catch {
