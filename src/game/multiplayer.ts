@@ -106,6 +106,7 @@ export class MultiplayerClient {
   private role: 'host' | 'guest' = 'host';
   private channel: SupabaseChannelLike | null = null;
   private lobbyChannel: SupabaseChannelLike | null = null;
+  private reconnectTimer: number | null = null;
   private chatHistory: unknown[] = [];
 
   constructor() {
@@ -128,6 +129,7 @@ export class MultiplayerClient {
     this.clientPromise = (async () => {
       if (!SUPABASE_ANON_KEY || SUPABASE_ANON_KEY.startsWith('PASTE_')) {
         console.error('[multiplayer] Missing Supabase anon key');
+        this.clientPromise = null;
         return null;
       }
 
@@ -150,6 +152,7 @@ export class MultiplayerClient {
           console.error('[multiplayer] Supabase load failed:', url, err);
         }
       }
+      this.clientPromise = null;
       return null;
     })();
 
@@ -177,6 +180,20 @@ export class MultiplayerClient {
     this.callbacks.onStatusChange?.(next);
   }
 
+  private scheduleReconnect(): void {
+    if (this.reconnectTimer !== null) return;
+    this.reconnectTimer = window.setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.status === 'disconnected') return;
+      if (this.client && this.lobbyChannel) {
+        void this.client.removeChannel(this.lobbyChannel);
+        this.lobbyChannel = null;
+      }
+      this.status = 'disconnected';
+      this.connect();
+    }, 4000);
+  }
+
   public connect(): void {
     if (this.status === 'connected' || this.status === 'connecting') return;
     this.setStatus('connecting');
@@ -185,44 +202,55 @@ export class MultiplayerClient {
       const sb = await this.getClient();
       if (!sb) {
         this.setStatus('reconnecting');
+        this.scheduleReconnect();
         return;
       }
 
-      if (!this.lobbyChannel) {
-        const lobby = sb.channel('alo-chhaya:lobby', {
-          config: { presence: { key: this.profile.playerId } },
+      if (this.lobbyChannel) {
+        void sb.removeChannel(this.lobbyChannel);
+        this.lobbyChannel = null;
+      }
+
+      const lobby = sb.channel('alo-chhaya:lobby', {
+        config: { presence: { key: this.profile.playerId } },
+      });
+
+      lobby
+        .on('broadcast', { event: 'signal' }, (raw) => {
+          const payload = raw.payload as
+            | { type?: string; data?: unknown }
+            | undefined;
+          if (payload?.type) {
+            this.handleIncoming(payload.type, payload.data);
+          }
+        })
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            if (this.reconnectTimer !== null) {
+              window.clearTimeout(this.reconnectTimer);
+              this.reconnectTimer = null;
+            }
+            this.setStatus('connected');
+            void lobby.track({
+              playerId: this.profile.playerId,
+              name: this.profile.name,
+              sessionId: this.sessionId,
+            });
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            this.setStatus('reconnecting');
+            this.scheduleReconnect();
+          }
         });
 
-        lobby
-          .on('broadcast', { event: 'signal' }, (raw) => {
-            const payload = raw.payload as
-              | { type?: string; data?: unknown }
-              | undefined;
-            if (payload?.type) {
-              this.handleIncoming(payload.type, payload.data);
-            }
-          })
-          .subscribe((status) => {
-            if (status === 'SUBSCRIBED') {
-              this.setStatus('connected');
-              void lobby.track({
-                playerId: this.profile.playerId,
-                name: this.profile.name,
-                sessionId: this.sessionId,
-              });
-            } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-              this.setStatus('reconnecting');
-            }
-          });
-
-        this.lobbyChannel = lobby;
-      } else {
-        this.setStatus('connected');
-      }
+      this.lobbyChannel = lobby;
     })();
   }
 
   public disconnect(): void {
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     this.leaveRoom();
     if (this.client && this.lobbyChannel) {
       void this.client.removeChannel(this.lobbyChannel);
@@ -297,6 +325,7 @@ export class MultiplayerClient {
       const sb = await this.getClient();
       if (!sb) {
         this.setStatus('reconnecting');
+        this.scheduleReconnect();
         this.callbacks.onRoomError?.('Realtime connection failed');
         return;
       }
@@ -353,6 +382,7 @@ export class MultiplayerClient {
             onSubscribed?.();
           } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
             this.setStatus('reconnecting');
+            this.scheduleReconnect();
           }
         });
 
