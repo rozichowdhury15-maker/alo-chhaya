@@ -38,9 +38,11 @@ export interface MultiplayerCallbacks {
 }
 
 const SUPABASE_URL = 'https://yvrommlvfjzqtbyfrjsq.supabase.co';
-const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
-const SUPABASE_CDN =
-  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+const SUPABASE_ANON_KEY = 'PASTE_YOUR_ANON_KEY_HERE';
+const SUPABASE_CDNS = [
+  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm',
+  'https://esm.sh/@supabase/supabase-js@2',
+];
 
 const STORAGE_KEY_PROFILE = 'alo_chhaya_player_profile_v1';
 const STORAGE_KEY_SESSION = 'alo_chhaya_session_id_v1';
@@ -124,23 +126,31 @@ export class MultiplayerClient {
     if (this.clientPromise) return this.clientPromise;
 
     this.clientPromise = (async () => {
-      try {
-        const mod = (await import(/* @vite-ignore */ SUPABASE_CDN)) as {
-          createClient?: (
-            url: string,
-            key: string,
-            options?: Record<string, unknown>
-          ) => SupabaseClientLike;
-        };
-        if (!mod?.createClient) return null;
-        const created = mod.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-          realtime: { params: { eventsPerSecond: 20 } },
-        });
-        this.client = created;
-        return created;
-      } catch {
+      if (!SUPABASE_ANON_KEY || SUPABASE_ANON_KEY.startsWith('PASTE_')) {
+        console.error('[multiplayer] Missing Supabase anon key');
         return null;
       }
+
+      for (const url of SUPABASE_CDNS) {
+        try {
+          const mod = (await import(/* @vite-ignore */ url)) as {
+            createClient?: (
+              supabaseUrl: string,
+              key: string,
+              options?: Record<string, unknown>
+            ) => SupabaseClientLike;
+          };
+          if (!mod?.createClient) continue;
+          const created = mod.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+            realtime: { params: { eventsPerSecond: 20 } },
+          });
+          this.client = created;
+          return created;
+        } catch (err) {
+          console.error('[multiplayer] Supabase load failed:', url, err);
+        }
+      }
+      return null;
     })();
 
     return this.clientPromise;
