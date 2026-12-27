@@ -38,7 +38,6 @@ export interface MultiplayerCallbacks {
 }
 
 const SUPABASE_URL = 'https://yvrommlvfjzqtbyfrjsq.supabase.co';
-const SUPABASE_ANON_KEY = 'PASTE_YOUR_ANON_KEY_HERE';
 const SUPABASE_CDNS = [
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm',
   'https://esm.sh/@supabase/supabase-js@2',
@@ -46,6 +45,7 @@ const SUPABASE_CDNS = [
 
 const STORAGE_KEY_PROFILE = 'alo_chhaya_player_profile_v1';
 const STORAGE_KEY_SESSION = 'alo_chhaya_session_id_v1';
+const STORAGE_KEY_SUPABASE_KEY = 'alo_chhaya_supabase_anon_key_v1';
 
 interface SupabaseChannelLike {
   on: (
@@ -69,6 +69,23 @@ interface SupabaseClientLike {
 
 function randomId(prefix = 'p'): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function resolveSupabaseAnonKey(): string {
+  try {
+    const winKey = (window as unknown as { __SUPABASE_ANON_KEY__?: string })
+      .__SUPABASE_ANON_KEY__;
+    if (typeof winKey === 'string' && winKey.startsWith('eyJ')) return winKey;
+  } catch {
+    // ignore
+  }
+  try {
+    const stored = window.localStorage?.getItem(STORAGE_KEY_SUPABASE_KEY);
+    if (stored && stored.startsWith('eyJ')) return stored;
+  } catch {
+    // ignore
+  }
+  return '';
 }
 
 function loadOrCreateProfile(): PlayerProfile {
@@ -122,13 +139,27 @@ export class MultiplayerClient {
     }
   }
 
+  public setSupabaseKey(key: string): void {
+    const clean = key.trim();
+    if (!clean.startsWith('eyJ')) return;
+    try {
+      window.localStorage?.setItem(STORAGE_KEY_SUPABASE_KEY, clean);
+    } catch {
+      // ignore
+    }
+    this.client = null;
+    this.clientPromise = null;
+    this.status = 'disconnected';
+    this.connect();
+  }
+
   private async getClient(): Promise<SupabaseClientLike | null> {
     if (this.client) return this.client;
     if (this.clientPromise) return this.clientPromise;
 
     this.clientPromise = (async () => {
-      if (!SUPABASE_ANON_KEY || SUPABASE_ANON_KEY.startsWith('PASTE_')) {
-        console.error('[multiplayer] Missing Supabase anon key');
+      const anonKey = resolveSupabaseAnonKey();
+      if (!anonKey) {
         this.clientPromise = null;
         return null;
       }
@@ -143,7 +174,7 @@ export class MultiplayerClient {
             ) => SupabaseClientLike;
           };
           if (!mod?.createClient) continue;
-          const created = mod.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+          const created = mod.createClient(SUPABASE_URL, anonKey, {
             realtime: { params: { eventsPerSecond: 20 } },
           });
           this.client = created;
