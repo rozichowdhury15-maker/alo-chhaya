@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Alo-Chhaya Room Test</title>
+  <style>
+    body { font-family: sans-serif; background: #0f172a; color: #f8fafc; padding: 20px; }
+    .box { max-width: 480px; margin: auto; background: #1e293b; padding: 18px; border-radius: 12px; }
+    input, button { width: 100%; padding: 10px; margin: 6px 0; border-radius: 8px; border: 0; font-size: 15px; }
+    button { background: #f59e0b; color: #111827; font-weight: bold; cursor: pointer; }
+    .log { background: #0b1120; padding: 10px; border-radius: 8px; min-height: 120px; margin-top: 10px; white-space: pre-wrap; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2>আলোছায়া রুম টেস্ট</h2>
+    <div id="status">Status: Ready (Local Tab Sync)</div>
+    <input id="nameInput" placeholder="আপনার নাম" value="Player_Test" />
+    <button id="createBtn">+ Create Room</button>
+    <input id="codeInput" placeholder="Room Code (যেমন: AB12C)" />
+    <button id="joinBtn">Join Room</button>
+    <input id="msgInput" placeholder="মেসেজ লিখুন..." />
+    <button id="sendBtn">Send Message</button>
+    <div id="log" class="log"></div>
+  </div>
+
+  <script>
+    const bus = new BroadcastChannel('alo_chhaya_room_test_v1');
+    const logEl = document.getElementById('log');
+    const statusEl = document.getElementById('status');
+    const codeInput = document.getElementById('codeInput');
+    const nameInput = document.getElementById('nameInput');
+    const msgInput = document.getElementById('msgInput');
+    let currentRoom = '';
+
+    function log(text) {
+      logEl.textContent += `[${new Date().toLocaleTimeString()}] ${text}\n`;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    bus.onmessage = (e) => {
+      const d = e.data || {};
+      if (!currentRoom || d.room !== currentRoom) return;
+      if (d.type === 'join') log(`${d.name} রুমে জয়েন করেছে`);
+      if (d.type === 'msg') log(`${d.name}: ${d.text}`);
+    };
+
+    document.getElementById('createBtn').onclick = () => {
+      currentRoom = Math.random().toString(36).slice(2, 7).toUpperCase();
+      codeInput.value = currentRoom;
+      statusEl.textContent = `Status: Host in Room ${currentRoom}`;
+      log(`রুম তৈরি হয়েছে: ${currentRoom}`);
+      bus.postMessage({ type: 'join', room: currentRoom, name: nameInput.value || 'Host' });
+    };
+
+    document.getElementById('joinBtn').onclick = () => {
+      const code = codeInput.value.trim().toUpperCase();
+      if (!code) return log('আগে Room Code দিন');
+      currentRoom = code;
+      statusEl.textContent = `Status: Joined Room ${currentRoom}`;
+      log(`রুমে ঢুকেছেন: ${currentRoom}`);
+      bus.postMessage({ type: 'join', room: currentRoom, name: nameInput.value || 'Guest' });
+    };
+
+    document.getElementById('sendBtn').onclick = () => {
+      const text = msgInput.value.trim();
+      if (!currentRoom) return log('আগে Create বা Join করুন');
+      if (!text) return;
+      log(`আপনি: ${text}`);
+      bus.postMessage({ type: 'msg', room: currentRoom, name: nameInput.value || 'Player', text });
+      msgInput.value = '';
+    };
+  </script>
+</body>
+</html>
