@@ -1,65 +1,550 @@
-LIGHT & SHADOW – COMPLETE GAME BUG FIX, RESTORATION & VERIFICATION SPEC
+import React, { useEffect, useMemo, useState } from 'react';
+import type {
+  ConnectionStatus,
+  FriendEntry,
+  LobbyMessage,
+  PlayerProfile,
+  RoomInvite,
+} from '../game/multiplayer';
+import { ChatPanel } from './ChatPanel';
 
-I want you to carefully inspect, diagnose, and repair my existing LIGHT & SHADOW game without rewriting it from scratch.
+export interface OnlineBattleModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  connectionStatus: ConnectionStatus;
+  onlineCount: number;
+  profile: PlayerProfile;
+  onUpdateName: (name: string) => void;
+  matchCount: number;
+  onSelectMatchCount: (count: number) => void;
+  roomCode: string | null;
+  role: 'host' | 'guest';
+  opponent: PlayerProfile | null;
+  onJoinCodeSubmit: (code: string) => void;
+  onCreateRoom?: () => void;
+  onLeaveRoom: () => void;
+  friends: FriendEntry[];
+  onlinePlayers: PlayerProfile[];
+  onAddFriend: (player: PlayerProfile) => void;
+  onRemoveFriend: (playerId: string) => void;
+  onSendInvite: (player: PlayerProfile) => void;
+  incomingInvites: RoomInvite[];
+  onAcceptInvite: (invite: RoomInvite) => void;
+  onDeclineInvite: (inviteId: string) => void;
+  lobbyMessages: LobbyMessage[];
+  roomMessages: LobbyMessage[];
+  onSendLobbyChat: (text: string) => void;
+  onSendRoomChat: (text: string) => void;
+  onStartBattle: () => void;
+  errorMessage: string | null;
+}
 
-CRITICAL PRESERVATION RULES (DO NOT BREAK ANY OF THESE):
-- Do NOT rebuild the game from scratch.
-- Do NOT remove, replace, rename, or damage any existing features, menus, settings, or screens.
-- Keep the original UI design, colors, layout, animations, characters, maps, sound/settings controls, top header buttons, and bottom controls (movement, power, life, navigation) intact.
-- Do NOT leave empty or blank spaces where buttons, icons, or sections previously existed.
-- Do NOT use fake/mock multiplayer rooms or temporary demos in place of real multiplayer logic.
-- Do NOT introduce new bugs or regressions while fixing existing ones.
+const PRESET_MATCH_COUNTS = [5, 10, 30, 40];
+const QUICK_EMOJIS = ['😀', '🔥', '👍', '⚡', '🎯'];
 
-TARGET FILES TO INSPECT FIRST:
-- src/App.tsx
-- src/components/OnlineBattleModal.tsx
-- src/components/GroupLobbyModal.tsx
-- src/game/multiplayer.ts
-- All top-bar, HUD, modal, and bottom-control components
+function generateRoomCode(): string {
+  return Math.random().toString(36).slice(2, 7).toUpperCase();
+}
 
-1. FIX ALL BUTTONS & TOP BAR / EMPTY SECTIONS
-- Inspect every single button, icon, tab, and control across the entire game (home, top bar, settings, lobby, modals, and gameplay HUD).
-- Restore any missing top-bar buttons, settings icons, or previously visible sections so no blank/empty areas remain.
-- Fix unresponsive click/touch handlers, event propagation issues, z-index/overlay blockers, and broken navigation.
-- Remove restrictive connection locks (such as permanently disabling buttons when status is not 'connected') while keeping proper duplicate-request guards.
-- Ensure every button works reliably on both mobile touch screens and desktop.
+export const OnlineBattleModal: React.FC<OnlineBattleModalProps> = ({
+  isOpen,
+  onClose,
+  connectionStatus,
+  onlineCount,
+  profile,
+  onUpdateName,
+  matchCount,
+  onSelectMatchCount,
+  roomCode,
+  role,
+  opponent,
+  onJoinCodeSubmit,
+  onCreateRoom,
+  onLeaveRoom,
+  friends,
+  onlinePlayers,
+  onAddFriend,
+  onRemoveFriend,
+  onSendInvite,
+  incomingInvites,
+  onAcceptInvite,
+  onDeclineInvite,
+  lobbyMessages,
+  roomMessages,
+  onSendLobbyChat,
+  onSendRoomChat,
+  onStartBattle,
+  errorMessage,
+}) => {
+  const [nameInput, setNameInput] = useState(profile.name);
+  const [joinCodeInput, setJoinCodeInput] = useState(roomCode ?? '');
+  const [friendSearch, setFriendSearch] = useState('');
+  const [activeChatTab, setActiveChatTab] = useState<'lobby' | 'room'>('lobby');
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [localNotice, setLocalNotice] = useState<string | null>(null);
+  const [isBusy, setIsBusy] = useState(false);
 
-2. FIX ONLINE FRIEND BATTLE (MULTIPLAYER)
-- Completely inspect Online Friend Battle and fix crashes when opening the modal or creating a room.
-- Fix room creation, joining an existing room via code or invite link, leaving a room, and player synchronization.
-- Prevent duplicate players and freezing/black screens.
-- Display clear error messages plus Retry/Close options instead of crashing.
-- Keep profile editing, friend search/add/invite, room chat, lobby chat, and emoji reactions working smoothly.
+  useEffect(() => {
+    setNameInput(profile.name);
+  }, [profile.name]);
 
-3. FIX 50-PLAYER GROUP LOBBY / ARENA
-- Fix the issue where only a small number of players (e.g., 5 players) can enter.
-- Support up to 50 players in the Arena with accurate capacity validation, deduplication, live player count updates, and Start Arena/Match functionality.
-- Keep the Arena stable when multiple players join or leave.
+  useEffect(() => {
+    if (roomCode) {
+      setJoinCodeInput(roomCode);
+      setActiveChatTab('room');
+    }
+  }, [roomCode]);
 
-4. FIX MATCH TIMER SELECTION (10 & 20 MINUTES)
-- Make 10-minute and 20-minute match timer selections actually update the real match duration, countdown, and player sync.
-- Keep any existing match/series options intact if present, without confusing them with the active match timer.
-- Never display a selected time as active unless the match duration has actually been updated.
+  const inviteLink = useMemo(() => {
+    const code = (roomCode || joinCodeInput || '').trim().toUpperCase();
+    if (!code || typeof window === 'undefined') return '';
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', code);
+    return url.toString();
+  }, [roomCode, joinCodeInput]);
 
-5. EMOJI & CHAT CONTROLS
-- Ensure emoji buttons and chat inputs work reliably in Online Friend Battle and lobby/room chat without blocking or crashing the UI.
+  const friendIds = useMemo(() => new Set(friends.map((f) => f.playerId)), [friends]);
 
-6. CRASH PREVENTION & ERROR BOUNDARIES
-- Fix JavaScript runtime errors, API/multiplayer errors, bad state updates, and race conditions.
-- Wrap modals in proper Error Boundaries with Retry and Close buttons so a modal error never blanks out the full game screen.
-- Guard against duplicate clicks on Create Room, Join, Start, and Save actions.
+  const filteredOnlinePlayers = useMemo(() => {
+    const q = friendSearch.trim().toLowerCase();
+    return onlinePlayers.filter((p) => {
+      if (p.playerId === profile.playerId) return false;
+      if (!q) return true;
+      return p.name.toLowerCase().includes(q) || p.playerId.toLowerCase().includes(q);
+    });
+  }, [onlinePlayers, profile.playerId, friendSearch]);
 
-7. MANDATORY TESTING BEFORE COMPLETION
-Verify and confirm every item below:
-- Top bar buttons, settings, and all previously existing sections are restored and visible.
-- Bottom controls (movement, power, life, navigation) and existing game modes still work with zero regressions.
-- Every button responds on mobile and desktop.
-- Online Friend Battle opens without black screen or crash.
-- Creating a room and joining a room both work.
-- 50-Player Arena supports up to 50 players with accurate count.
-- 10-minute and 20-minute timers actually apply to matches.
-- Emoji and chat controls work properly.
-- Clear error messages appear instead of freezes.
+  if (!isOpen) return null;
 
-FINAL INSTRUCTION:
-First inspect the existing source code and identify the actual root causes. Apply targeted, surgical fixes while preserving 100% of the existing LIGHT & SHADOW game. Only mark the work complete after verifying all functionality.
+  const handleSaveName = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = nameInput.trim().slice(0, 24);
+    if (!cleaned) return;
+    onUpdateName(cleaned);
+    setLocalNotice(`Name updated: ${cleaned}`);
+  };
+
+  const triggerCreateRoom = () => {
+    if (isBusy) return;
+    setIsBusy(true);
+    try {
+      const nextCode = generateRoomCode();
+      setJoinCodeInput(nextCode);
+      setLocalNotice(`Room code ready: ${nextCode}`);
+      if (onCreateRoom) {
+        onCreateRoom();
+      } else {
+        onJoinCodeSubmit(nextCode);
+      }
+    } finally {
+      setTimeout(() => setIsBusy(false), 350);
+    }
+  };
+
+  const handleJoinSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isBusy) return;
+    const cleaned = joinCodeInput.trim().toUpperCase();
+    if (!cleaned) {
+      setLocalNotice('Enter a room code first.');
+      return;
+    }
+    setIsBusy(true);
+    try {
+      setLocalNotice(`Joining room ${cleaned}...`);
+      onJoinCodeSubmit(cleaned);
+    } finally {
+      setTimeout(() => setIsBusy(false), 350);
+    }
+  };
+
+  const copyText = async (value: string, type: 'code' | 'invite') => {
+    if (!value) return;
+    try {
+      await navigator.clipboard?.writeText(value);
+      if (type === 'code') {
+        setCopiedCode(true);
+        setTimeout(() => setCopiedCode(false), 1800);
+      } else {
+        setCopiedInvite(true);
+        setTimeout(() => setCopiedInvite(false), 1800);
+      }
+      setLocalNotice(type === 'code' ? 'Room code copied.' : 'Invite link copied.');
+    } catch {
+      setLocalNotice(value);
+    }
+  };
+
+  const sendEmojiReaction = (emoji: string) => {
+    if (activeChatTab === 'room' && roomCode) {
+      onSendRoomChat(emoji);
+    } else {
+      onSendLobbyChat(emoji);
+    }
+  };
+
+  const statusLabel =
+    connectionStatus === 'connected'
+      ? 'Connected'
+      : connectionStatus === 'connecting'
+        ? 'Connecting...'
+        : 'Reconnecting / Ready';
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Online Friend Battle"
+    >
+      <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-amber-500/30 bg-slate-900 p-4 text-slate-100 shadow-2xl sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-4">
+          <div>
+            <h2 className="text-xl font-bold text-amber-300">Online Friend Battle</h2>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-300">
+              <span
+                className={`rounded-full px-2.5 py-0.5 font-semibold ${
+                  connectionStatus === 'connected'
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'bg-amber-500/20 text-amber-300'
+                }`}
+              >
+                {statusLabel}
+              </span>
+              <span>Online: {onlineCount}</span>
+              {roomCode && (
+                <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-amber-200">
+                  Room: {roomCode} ({role})
+                </span>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm font-semibold text-slate-200 hover:bg-slate-700"
+          >
+            Close
+          </button>
+        </div>
+
+        {(errorMessage || localNotice) && (
+          <div className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200">
+            {errorMessage || localNotice}
+          </div>
+        )}
+
+        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="space-y-4">
+            <form
+              onSubmit={handleSaveName}
+              className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5"
+            >
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Your Player Name
+              </label>
+              <div className="mt-2 flex gap-2">
+                <input
+                  type="text"
+                  value={nameInput}
+                  onChange={(e) => setNameInput(e.target.value)}
+                  placeholder="Enter player name"
+                  className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white outline-none focus:border-amber-400"
+                />
+                <button
+                  type="submit"
+                  className="rounded-lg bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 hover:bg-amber-400"
+                >
+                  Save Name
+                </button>
+              </div>
+            </form>
+
+            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Match Count / Series
+                </span>
+                <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs font-bold text-amber-300">
+                  {matchCount} Matches
+                </span>
+              </div>
+              <div className="mt-2.5 grid grid-cols-4 gap-2">
+                {PRESET_MATCH_COUNTS.map((count) => (
+                  <button
+                    key={count}
+                    type="button"
+                    onClick={() => onSelectMatchCount(count)}
+                    className={`rounded-lg py-2 text-xs font-bold ${
+                      matchCount === count
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    }`}
+                  >
+                    {count}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-2.5 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onSelectMatchCount(Math.max(1, matchCount - 1))}
+                  className="rounded-lg bg-slate-800 px-3 py-1.5 text-sm font-bold hover:bg-slate-700"
+                >
+                  -
+                </button>
+                <span className="flex-1 text-center text-sm font-bold">{matchCount}</span>
+                <button
+                  type="button"
+                  onClick={() => onSelectMatchCount(matchCount + 1)}
+                  className="rounded-lg bg-slate-800 px-3 py-1.5 text-sm font-bold hover:bg-slate-700"
+                >
+                  +
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectMatchCount(matchCount + 10)}
+                  className="rounded-lg bg-violet-600 px-3 py-1.5 text-sm font-bold text-white hover:bg-violet-500"
+                >
+                  +10
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Direct Room Code & Invite Link
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={triggerCreateRoom}
+                    className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+                  >
+                    + Create Room
+                  </button>
+                  {roomCode && (
+                    <button
+                      type="button"
+                      onClick={onLeaveRoom}
+                      className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-500"
+                    >
+                      Leave
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <form onSubmit={handleJoinSubmit} className="mt-2.5 flex gap-2">
+                <input
+                  type="text"
+                  value={joinCodeInput}
+                  onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                  placeholder="Room code (e.g. AB12C)"
+                  className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm uppercase text-white outline-none focus:border-amber-400"
+                />
+                <button
+                  type="submit"
+                  disabled={isBusy}
+                  className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-400 disabled:opacity-60"
+                >
+                  Join
+                </button>
+              </form>
+
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void copyText((roomCode || joinCodeInput).trim().toUpperCase(), 'code')
+                  }
+                  className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold hover:bg-slate-700"
+                >
+                  {copiedCode
+                    ? 'Copied Code'
+                    : `Copy Code: ${roomCode || joinCodeInput || '---'}`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void copyText(inviteLink, 'invite')}
+                  className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold hover:bg-slate-700"
+                >
+                  {copiedInvite ? 'Copied Link' : 'Copy Invite Link'}
+                </button>
+              </div>
+
+              <div className="mt-3 flex items-center justify-between border-t border-slate-800 pt-3 text-xs">
+                <span className="text-slate-300">
+                  Opponent: <strong className="text-white">{opponent?.name || 'Waiting...'}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={onStartBattle}
+                  className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400"
+                >
+                  Start Battle
+                </button>
+              </div>
+            </div>
+
+            {incomingInvites.length > 0 && (
+              <div className="rounded-xl border border-indigo-500/40 bg-indigo-950/30 p-3.5">
+                <div className="text-xs font-semibold uppercase tracking-wider text-indigo-300">
+                  Incoming Invites
+                </div>
+                <div className="mt-2 space-y-2">
+                  {incomingInvites.map((invite) => (
+                    <div
+                      key={invite.id}
+                      className="flex items-center justify-between gap-2 rounded-lg bg-slate-900/90 p-2 text-xs"
+                    >
+                      <span>
+                        <strong>{invite.from.name}</strong> → Room <code>{invite.roomCode}</code>
+                      </span>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onAcceptInvite(invite)}
+                          className="rounded bg-emerald-500 px-2.5 py-1 font-bold text-slate-950"
+                        >
+                          Accept
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeclineInvite(invite.id)}
+                          className="rounded bg-slate-700 px-2.5 py-1 font-semibold text-slate-200"
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-4">
+            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Friends & Online Players
+                </span>
+                <input
+                  type="text"
+                  value={friendSearch}
+                  onChange={(e) => setFriendSearch(e.target.value)}
+                  placeholder="Search player..."
+                  className="w-40 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-white outline-none focus:border-amber-400"
+                />
+              </div>
+
+              <div className="mt-2.5 max-h-44 space-y-1.5 overflow-y-auto">
+                {filteredOnlinePlayers.length === 0 ? (
+                  <div className="rounded-lg bg-slate-900/70 p-3 text-xs text-slate-400">
+                    No other players online right now. Share your Room Code or Invite Link.
+                  </div>
+                ) : (
+                  filteredOnlinePlayers.map((player) => {
+                    const isFriend = friendIds.has(player.playerId);
+                    return (
+                      <div
+                        key={player.playerId}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-slate-900 p-2 text-xs"
+                      >
+                        <div>
+                          <div className="font-semibold text-white">{player.name}</div>
+                          <div className="text-[11px] text-slate-400">{player.playerId}</div>
+                        </div>
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onSendInvite(player)}
+                            className="rounded bg-amber-500 px-2.5 py-1 font-bold text-slate-950 hover:bg-amber-400"
+                          >
+                            Invite
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              isFriend ? onRemoveFriend(player.playerId) : onAddFriend(player)
+                            }
+                            className={`rounded px-2.5 py-1 font-semibold ${
+                              isFriend
+                                ? 'bg-slate-700 text-slate-200'
+                                : 'bg-indigo-600 text-white hover:bg-indigo-500'
+                            }`}
+                          >
+                            {isFriend ? 'Friend ✓' : 'Add'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveChatTab('lobby')}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+                      activeChatTab === 'lobby'
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    Lobby Chat ({lobbyMessages.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveChatTab('room')}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+                      activeChatTab === 'room'
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    Room Chat ({roomMessages.length})
+                  </button>
+                </div>
+
+                <div className="flex gap-1">
+                  {QUICK_EMOJIS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => sendEmojiReaction(emoji)}
+                      className="rounded bg-slate-800 px-2 py-1 text-xs hover:bg-slate-700"
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <ChatPanel
+                messages={activeChatTab === 'lobby' ? lobbyMessages : roomMessages}
+                onSend={activeChatTab === 'lobby' ? onSendLobbyChat : onSendRoomChat}
+                placeholder={
+                  activeChatTab === 'lobby'
+                    ? 'Message online lobby...'
+                    : 'Message your battle room...'
+                }
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default OnlineBattleModal;
