@@ -38,6 +38,7 @@ export interface MultiplayerCallbacks {
 }
 
 const SUPABASE_URL = 'https://yvrommlvfjzqtbyfrjsq.supabase.co';
+const SUPABASE_ANON_KEY = 'PASTE_YOUR_ANON_KEY_HERE';
 const SUPABASE_CDNS = [
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm',
   'https://esm.sh/@supabase/supabase-js@2',
@@ -84,6 +85,9 @@ function resolveSupabaseAnonKey(): string {
     if (stored && stored.startsWith('eyJ')) return stored;
   } catch {
     // ignore
+  }
+  if (SUPABASE_ANON_KEY && SUPABASE_ANON_KEY.startsWith('eyJ')) {
+    return SUPABASE_ANON_KEY;
   }
   return '';
 }
@@ -160,6 +164,7 @@ export class MultiplayerClient {
     this.clientPromise = (async () => {
       const anonKey = resolveSupabaseAnonKey();
       if (!anonKey) {
+        console.error('[multiplayer] Missing Supabase anon key (eyJ...)');
         this.clientPromise = null;
         return null;
       }
@@ -268,6 +273,7 @@ export class MultiplayerClient {
               sessionId: this.sessionId,
             });
           } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            console.error('[multiplayer] Lobby channel status:', status);
             this.setStatus('reconnecting');
             this.scheduleReconnect();
           }
@@ -412,6 +418,7 @@ export class MultiplayerClient {
             });
             onSubscribed?.();
           } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            console.error('[multiplayer] Room channel status:', status);
             this.setStatus('reconnecting');
             this.scheduleReconnect();
           }
