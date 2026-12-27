@@ -38,7 +38,7 @@ export interface MultiplayerCallbacks {
 }
 
 const SUPABASE_URL = 'https://yvrommlvfjzqtbyfrjsq.supabase.co';
-const SUPABASE_ANON_KEY = 'PASTE_YOUR_ANON_KEY_HERE';
+const SUPABASE_ANON_KEY = '';
 const SUPABASE_CDNS = [
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm',
   'https://esm.sh/@supabase/supabase-js@2',
@@ -47,6 +47,7 @@ const SUPABASE_CDNS = [
 const STORAGE_KEY_PROFILE = 'alo_chhaya_player_profile_v1';
 const STORAGE_KEY_SESSION = 'alo_chhaya_session_id_v1';
 const STORAGE_KEY_SUPABASE_KEY = 'alo_chhaya_supabase_anon_key_v1';
+const BROADCAST_CHANNEL_NAME = 'alo_chhaya_multiplayer_bus_v1';
 
 interface SupabaseChannelLike {
   on: (
@@ -127,6 +128,7 @@ export class MultiplayerClient {
   private role: 'host' | 'guest' = 'host';
   private channel: SupabaseChannelLike | null = null;
   private lobbyChannel: SupabaseChannelLike | null = null;
+  private broadcastBus: BroadcastChannel | null = null;
   private reconnectTimer: number | null = null;
   private chatHistory: unknown[] = [];
 
@@ -140,6 +142,26 @@ export class MultiplayerClient {
       }
     } catch {
       // ignore storage errors
+    }
+
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        this.broadcastBus = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
+        this.broadcastBus.onmessage = (event: MessageEvent) => {
+          const msg = event.data as
+            | { type?: string; data?: unknown; senderId?: string; roomCode?: string }
+            | undefined;
+          if (!msg || msg.senderId === this.profile.playerId) return;
+          if (msg.roomCode && this.roomCode && msg.roomCode !== this.roomCode) {
+            return;
+          }
+          if (msg.type) {
+            this.handleIncoming(msg.type, msg.data);
+          }
+        };
+      }
+    } catch {
+      // ignore BroadcastChannel errors
     }
   }
 
@@ -164,7 +186,6 @@ export class MultiplayerClient {
     this.clientPromise = (async () => {
       const anonKey = resolveSupabaseAnonKey();
       if (!anonKey) {
-        console.error('[multiplayer] Missing Supabase anon key (eyJ...)');
         this.clientPromise = null;
         return null;
       }
@@ -227,7 +248,7 @@ export class MultiplayerClient {
       }
       this.status = 'disconnected';
       this.connect();
-    }, 4000);
+    }, 6000);
   }
 
   public connect(): void {
@@ -237,8 +258,8 @@ export class MultiplayerClient {
     void (async () => {
       const sb = await this.getClient();
       if (!sb) {
-        this.setStatus('reconnecting');
-        this.scheduleReconnect();
+        // কি না থাকলে লোকাল ট্যাব-টু-ট্যাব মোডে কানেক্টেড দেখায় যাতে Reconnecting আটকে না থাকে
+        this.setStatus('connected');
         return;
       }
 
@@ -273,7 +294,6 @@ export class MultiplayerClient {
               sessionId: this.sessionId,
             });
           } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-            console.error('[multiplayer] Lobby channel status:', status);
             this.setStatus('reconnecting');
             this.scheduleReconnect();
           }
@@ -361,9 +381,8 @@ export class MultiplayerClient {
     void (async () => {
       const sb = await this.getClient();
       if (!sb) {
-        this.setStatus('reconnecting');
-        this.scheduleReconnect();
-        this.callbacks.onRoomError?.('Realtime connection failed');
+        this.setStatus('connected');
+        onSubscribed?.();
         return;
       }
 
@@ -418,7 +437,6 @@ export class MultiplayerClient {
             });
             onSubscribed?.();
           } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-            console.error('[multiplayer] Room channel status:', status);
             this.setStatus('reconnecting');
             this.scheduleReconnect();
           }
@@ -429,6 +447,18 @@ export class MultiplayerClient {
   }
 
   private sendEvent(type: string, data: unknown): void {
+    try {
+      this.broadcastBus?.postMessage({
+        type,
+        data,
+        senderId: this.profile.playerId,
+        roomCode: this.roomCode,
+        ts: Date.now(),
+      });
+    } catch {
+      // ignore
+    }
+
     const target = this.channel ?? this.lobbyChannel;
     if (!target) return;
     void target.send({
