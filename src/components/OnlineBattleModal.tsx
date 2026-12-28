@@ -1,43 +1,57 @@
-আলো ও ছায়া (ALO & CHHAYA) — COMPLETE MASTER RESTORE, BUG FIX & BUILD SPEC (NO REWRITE)
+I want you to carefully inspect my entire existing game source code and fix the problems without damaging or removing any existing features.
 
-CRITICAL DIRECTIVE:
-Carefully inspect, diagnose, and repair my existing LIGHT & SHADOW / আলো ও ছায়া game without rebuilding from scratch. Do NOT delete, replace, rename, or damage any existing features, Bangla UI, colors, layouts, animations, characters, maps, sound/settings controls, pause menus, or bottom navigation. Do NOT leave blank/empty spaces, do NOT use fake/mock multiplayer rooms, and do NOT break Vite / TypeScript / GitHub Pages builds (never repeat commit #19 or #21 style build failures).
+IMPORTANT: PRESERVE EVERYTHING
 
-TARGET FILES (SURGICAL EDITS ONLY):
-- src/App.tsx
-- src/components/OnlineBattleModal.tsx
-- src/components/GroupLobbyModal.tsx
-- src/game/multiplayer.ts
-- Top bar, HUD, pause menu, modal, and bottom-control components
+1. Keep all existing images, pictures, backgrounds, characters, icons, textures, and visual assets exactly as they are.
+2. Do not delete, replace, redesign, or modify any existing pictures or graphics.
+3. Preserve the entire existing game UI, layout, animations, effects, colors, and visual design.
+4. Keep all existing features and functionality.
+5. Preserve the existing source code and modify only the parts that are necessary to fix the problems.
+6. Keep all programming code, variable names, function names, and technical implementation in English.
 
-1. RESTORE EXACT ORIGINAL UI, TOP BAR, PAUSE MENU & NAVIGATION
-- Match the exact Bangla layout and flows from my working video:
-  - Profile & Top Bar: MUSTAKIM CHOWDHURY, প্রাণশক্তি, বাংলা toggle, currency counters, আলো ও ছায়া (১০১ / ১০১), tabs (ম্যাপ, ট্রায়াল রান, হালনাগাদ, হাইলাইটস), and all top-bar settings/sound/back/close buttons.
-  - Home & Controls: লেভেল ১০১ / ১০১, খেলুন (লেভেল ১০১), ফোকাস ১–৩ (২৫০%), মূল যোদ্ধা - ২০x #১১১ সৌর লণ্ঠন, যুদ্ধ গতি, সাময়িক জীবন ১০০০/১০০০, আক্রমণ শক্তি, প্রতিপক্ষ, টার্গেট (১০, ২০, ৩০, ৫০, -, ৪০, +, +১০), কাস্টমাইজ লোডআউট (২০০), শত্রু তালিকা, অর্জন (৬/৬), খেলার তথ্য.
-  - Gameplay HUD: স্তর ১০১ • ওয়েভ ১/৫, জুম/ফিট, জয়স্টিক, জুম, ফ্রুট জোন, পজ, আঘাত.
-  - Pause Menu ("খেলা থামানো হয়েছে"): সঙ্গীতের শব্দ, খেলা ও আঘাতের শব্দ, সংবেদনশীলতা sliders plus বের হন!, চালিয়ে যান, আবার শুরু করুন, নেক্সট তালিকা, ক্যারেক্টার মডেল, শব্দ চালু, শব্দ তালিকা, খেলার তথ্য, ভাষা: বাংলা.
-  - Bottom Navigation: ম্যাপ, স্কোয়াড, হোম, বক্স/শপ, টেক/উন্নত.
-- Restore any missing/empty sections and ensure every button works on both mobile touch and desktop without z-index/backdrop blockers or permanent connection-based disabled locks.
+FIX ONLINE BATTLE
 
-2. FIX ONLINE FRIEND BATTLE (NO BLACK SCREEN, FULL ROOM / EMOJI / CHAT)
-- Clicking "অনলাইন বন্ধু যুদ্ধ" must open the modal immediately with zero black screen, freeze, or crash.
-- Preserve সার্ভার সংযুক্ত status, player tag (e.g. MUSTAKIM CHOWDHURY#8DE0 + copy), name input + "নাম সংরক্ষণ", friend search/add/invite, and match count controls (৫টি, ১০টি, ৩০টি, ৪০টি ম্যাচ + -, count, +, +১০).
-- Fix "+ রুম তৈরি ও লিংক কপি": generate a valid room code (e.g. ST5YE9), update room state immediately, prevent duplicate clicks, and keep "কোড কপি", "লিংক কপি করুন", "বাতিল", and join-by-code/link working.
-- Fix all Emoji reactions (ভয়ঙ্কর খোঁড়া, সম্মান, হাই-ফাইভ, খুন + quick emojis) and Lobby/Room chat inputs so clicking/sending immediately updates and shows feedback (e.g. "আপনি পাঠিয়েছেন সম্মান").
-- Show clear error banners + Retry/Close on failures instead of crashing.
+1. Fix the Online Battle button so that clicking it correctly opens the Online Battle section.
+2. Make every button inside Online Battle fully functional.
+3. Fix all navigation, menus, selection buttons, and matchmaking functionality.
+4. Make sure no button is unresponsive or does nothing when clicked.
+5. Fix all connection and multiplayer-related errors.
 
-3. FIX 50-PLAYER GROUP LOBBY / ARENA & MATCH TIMERS
-- Support up to 50 players (০ / ৫০ জন) with accurate capacity validation, deduplication, live count updates, and working join/start flow (fix any 5-player cap or stuck lobby).
-- Fix auto-start timer buttons (১০সে, ২০সে, ৩০সে, ৫০সে, ৯০সে) so selecting one updates the active countdown and button state.
-- Ensure OK/Confirm and "৫০ জন লড়াইয়ে যোগ দিন" buttons are visible, responsive, and start the arena properly.
-- Fix 10-minute and 20-minute match timer selections so they actually update real match duration, countdown, and player sync without breaking existing series/match-count buttons.
+FIX ARENA PLAYER OPTIONS
 
-4. CRASH GUARDS, ERROR BOUNDARIES & MANDATORY VERIFICATION
-- Fix all TypeScript/Vite errors, race conditions, duplicate-request triggers, and invalid multiplayer method calls.
-- Wrap OnlineBattleModal and GroupLobbyModal in ErrorBoundaries with Retry and Close.
-- Before marking complete, verify:
-  - GitHub Actions / Vite / TypeScript build passes with zero errors.
-  - Top bar, pause menu, bottom nav, and all buttons work on mobile.
-  - Online Friend Battle opens without black screen; room create, copy, join, emojis, and chat work.
-  - 50-Player Arena supports up to 50 players, timer selection, and OK/Start button.
-  - 10-minute and 20-minute timers apply to actual matches.
+Make all the following Arena options work correctly:
+
+- 10 Players Arena
+- 20 Players Arena
+- 50 Players Arena
+- 60 Players Arena
+
+Each Arena button must correctly select the requested player capacity and allow users to enter the appropriate Arena.
+
+MULTIPLAYER FUNCTIONALITY
+
+- Fix Create Room.
+- Fix Join Room.
+- Fix Room Code functionality.
+- Fix Online Matchmaking.
+- Fix player joining and leaving.
+- Fix multiplayer connection and synchronization.
+- Make the 50-player Arena functional.
+- Ensure that the selected Arena capacity is respected.
+- Use the existing backend and networking system wherever possible.
+- Do not create fake multiplayer functionality or simulated online players.
+
+FINAL REQUIREMENTS
+
+- Keep every existing picture and image unchanged.
+- Do not remove any existing game features.
+- Do not rebuild the entire game from scratch.
+- Do not unnecessarily rewrite working source code.
+- Maintain compatibility with mobile and desktop devices.
+- Fix all errors and broken button interactions.
+- Check all Arena options and Online Battle functionality after making changes.
+- Ensure that existing features continue working correctly.
+
+MOST IMPORTANT: My existing game must look exactly the same as before. All previous pictures, graphics, characters, backgrounds, animations, and features must remain untouched. Only fix the broken buttons, Online Battle access, Arena selection, and multiplayer functionality.
+
+Before finishing, test the entire game and verify that every button works correctly. Do not claim completion if any functionality is still broken.
