@@ -1983,6 +1983,17 @@ export default function App() {
           onOpenBundles={() => openBundleSelector('p1')}
           onOpenOpponentBundles={() => openBundleSelector('p2')}
           onOpenOnlineLobby={() => {
+  closeTitleOverlays();
+  setOnlineNotice(null);
+  setShowGroupLobby(false);
+  setShowOnlineLobby(true);
+}}
+onOpenGroupLobby={() => {
+  closeTitleOverlays();
+  setShowOnlineLobby(false);
+  setShowGroupLobby(true);
+}}
+          
             closeTitleOverlays();
             setOnlineNotice(null);
             setShowOnlineLobby(true);
