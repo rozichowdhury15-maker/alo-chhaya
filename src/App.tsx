@@ -1993,19 +1993,12 @@ onOpenGroupLobby={() => {
   setShowOnlineLobby(false);
   setShowGroupLobby(true);
 }}
-          
-            closeTitleOverlays();
-            setOnlineNotice(null);
-            setShowOnlineLobby(true);
-          }}
-          onOpenGroupLobby={() => {
-            closeTitleOverlays();
-            setShowGroupLobby(true);
-          }}
           onOpenLevelSelect={() => {
-            closeTitleOverlays();
-            setShowLevelSelect(true);
-          }}
+  closeTitleOverlays();
+  setShowLevelSelect(true);
+}}
+
+        
           onOpenBrief={() => {
             closeTitleOverlays();
             setBriefInitialTab('guide');
