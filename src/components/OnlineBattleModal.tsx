@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 
-export type GroupLobbyDurationSec = 10 | 20 | 30 | 40 | 50 | 60;
-export type RoomRangeOption = '5-10' | '10-20' | '30-40' | '50' | '50+';
+export type GroupLobbyDurationSec = 10 | 20 | 30 | 50 | 60;
+export type ArenaCapacityOption = 50 | 150;
 
 export interface OnlineBattleModalProps {
   lang?: string;
@@ -28,12 +28,10 @@ export interface OnlineBattleModalProps {
   onInvitePlayer?: (targetId: string) => void;
   onCreateRoom?: (opts?: {
     roomCode?: string;
-    mode?: 'DUO' | 'ARENA50' | 'CUSTOM';
+    mode?: 'DUO' | 'ARENA50' | 'ARENA150' | 'CUSTOM';
     timerSec?: GroupLobbyDurationSec;
     matches?: number;
-    roomRange?: RoomRangeOption;
-    maxPlayers?: number;
-    roomTitle?: string;
+    maxPlayers?: ArenaCapacityOption;
   }) => void;
   onCancelRoom?: () => void;
   onDeleteMatch?: (roomCode?: string | null) => void;
@@ -43,39 +41,46 @@ export interface OnlineBattleModalProps {
   onEditLobbyMessage?: (id: string, text: string) => void;
   onSendLobbyEmote?: (emote: string) => void;
   onRefreshPlayers?: (query?: string) => void;
-  onJoinGroupLobby?: (durationSec: GroupLobbyDurationSec) => void;
+  onJoinGroupLobby?: (durationSec: GroupLobbyDurationSec, maxPlayers?: ArenaCapacityOption) => void;
   onLeaveGroupLobby?: () => void;
   onSelectGroupDuration?: (sec: GroupLobbyDurationSec) => void;
   onToggleVoice?: (enabled: boolean) => void;
   onClose?: () => void;
 }
 
-const TIMERS_6: GroupLobbyDurationSec[] = [10, 20, 30, 40, 50, 60];
-const MATCH_OPTIONS = [1, 3, 5, 7, 10];
+const TIMERS: GroupLobbyDurationSec[] = [10, 20, 30, 50, 60];
 
-const ROOM_RANGES: Array<{ key: RoomRangeOption; label: string; maxPlayers: number }> = [
-  { key: '5-10', label: '৫–১০', maxPlayers: 10 },
-  { key: '10-20', label: '১০–২০', maxPlayers: 20 },
-  { key: '30-40', label: '৩০–৪০', maxPlayers: 40 },
-  { key: '50', label: '৫০', maxPlayers: 50 },
-  { key: '50+', label: '৫০+', maxPlayers: 100 },
+const LABELED_EMOTES = [
+  { icon: '😭', label: 'কান্না' },
+  { icon: '😂', label: 'হাসি' },
+  { icon: '🏆', label: 'জয়' },
+  { icon: '🔥', label: 'দারুণ খেলা' },
+  { icon: '😮', label: 'অবাক' },
+  { icon: '😡', label: 'রাগ' },
+  { icon: '👋', label: 'হাত নাড়ানো' },
+  { icon: '😎', label: 'কুল' },
+  { icon: '👑', label: 'রাজা' },
+  { icon: '💪', label: 'শক্তি' },
+  { icon: '💯', label: '১০০% সেরা' },
+  { icon: '⚡', label: 'বিদ্যুৎ গতি' },
+  { icon: '⚔️', label: 'যুদ্ধ শুরু' },
+  { icon: '🎮', label: 'চ্যাম্পিয়ন' },
 ];
 
-const EMOTES_50 = [
-  '😀','😃','😄','😁','😆','😅','😂','🤣','😊','😇',
-  '🙂','😉','😍','🥰','😘','😋','😜','🤪','🤩','😎',
-  '🥳','😏','😒','🙄','😔','😪','🤤','😷','🤒','🤯',
-  '🤠','😡','🤬','😱','😨','😭','😤','👍','👎','👏',
-  '🙌','🤝','🙏','💪','🔥','⚡','💥','⚔️','👑','🎮',
-];
+const formatCountdown = (sec: number) => {
+  const safe = Math.max(0, sec);
+  const mins = Math.floor(safe / 60);
+  const rem = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+};
 
 export const OnlineBattleModal: React.FC<OnlineBattleModalProps> = ({
   profile,
-  connectionStatus = 'disconnected',
+  connectionStatus = 'connected',
   players = [],
   invitedTargets = [],
   activeRoomCode,
-  matchCount = 1,
+  matchCount = 40,
   initialJoinCode = '',
   notice,
   lobbyMessages = [],
@@ -99,547 +104,561 @@ export const OnlineBattleModal: React.FC<OnlineBattleModalProps> = ({
   onToggleVoice,
   onClose,
 }) => {
-  const [tab, setTab] = useState<'ALL' | 'ARENA50' | 'CHAT' | 'INFO'>('ALL');
-  const [timerSec, setTimerSec] = useState<GroupLobbyDurationSec>(groupLobby?.durationSec || 30);
-  const [matches, setMatches] = useState<number>(matchCount);
-  const [roomRange, setRoomRange] = useState<RoomRangeOption>('50');
-  const [customRoomCode, setCustomRoomCode] = useState<string>(activeRoomCode || '');
-  const [roomTitle, setRoomTitle] = useState<string>('আলোছায়া ব্যাটল রুম');
-  const [activeCode, setActiveCode] = useState<string | null>(activeRoomCode || null);
-  const [joinCode, setJoinCode] = useState<string>(initialJoinCode);
-  const [playerName, setPlayerName] = useState<string>(profile?.name || 'Player');
-  const [search, setSearch] = useState<string>('');
-  const [voiceOn, setVoiceOn] = useState<boolean>(false);
+  const [nameInput, setNameInput] = useState(profile?.name || 'MUSTAKIM CHOWDHURY');
+  const [playerTag, setPlayerTag] = useState(profile?.playerId || '#39CE');
+  const [matches, setMatches] = useState<number>(matchCount || 40);
+  const [roomCode, setRoomCode] = useState<string | null>(activeRoomCode || null);
+  const [joinCode, setJoinCode] = useState(initialJoinCode);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [voiceOn, setVoiceOn] = useState(false);
+
+  const [arenaCapacity, setArenaCapacity] = useState<ArenaCapacityOption>(50);
+  const [timerSec, setTimerSec] = useState<GroupLobbyDurationSec>(groupLobby?.durationSec || 10);
+  const [countdownLeft, setCountdownLeft] = useState<number>(groupLobby?.durationSec || 10);
+  const [timerRunning, setTimerRunning] = useState<boolean>(false);
   const [joinedArena, setJoinedArena] = useState<boolean>(false);
-  const [chatText, setChatText] = useState<string>('');
+
+  const [emoteBanner, setEmoteBanner] = useState<string | null>(null);
+  const [copiedText, setCopiedText] = useState<string | null>(null);
+  const [chatOpen, setChatOpen] = useState<boolean>(true);
+  const [chatInput, setChatInput] = useState<string>('');
   const [localMessages, setLocalMessages] = useState<
-    Array<{ id: string; sender: string; text: string; isMe?: boolean }>
+    Array<{ id: string; sender: string; text: string; time: string; isMe?: boolean }>
   >([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState<string>('');
-  const [lastEmote, setLastEmote] = useState<string | null>(latestLobbyEmote?.emote || null);
-  const [banner, setBanner] = useState<string>('টাইমার ও রুম কোড সেট করে তৈরি করুন');
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setMatches(matchCount);
-  }, [matchCount]);
-
-  useEffect(() => {
-    if (activeRoomCode !== undefined) {
-      setActiveCode(activeRoomCode);
-      if (activeRoomCode) setCustomRoomCode(activeRoomCode);
-    }
+    if (activeRoomCode !== undefined) setRoomCode(activeRoomCode);
   }, [activeRoomCode]);
 
   useEffect(() => {
-    if (groupLobby?.durationSec) setTimerSec(groupLobby.durationSec);
+    if (groupLobby?.durationSec) {
+      setTimerSec(groupLobby.durationSec);
+      setCountdownLeft(groupLobby.durationSec);
+    }
   }, [groupLobby?.durationSec]);
 
   useEffect(() => {
-    if (latestLobbyEmote?.emote) setLastEmote(latestLobbyEmote.emote);
+    if (latestLobbyEmote?.emote) {
+      setEmoteBanner(`আপনি পাঠিয়েছেন ${latestLobbyEmote.emote}`);
+    }
   }, [latestLobbyEmote]);
 
-  const combinedMessages = lobbyMessages.length > 0 ? lobbyMessages : localMessages;
+  useEffect(() => {
+    if (!timerRunning) return;
+    const id = window.setInterval(() => {
+      setCountdownLeft((prev) => {
+        if (prev <= 1) {
+          setTimerRunning(false);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [timerRunning]);
+
+  const messages = lobbyMessages.length > 0
+    ? lobbyMessages.map((m, idx) => ({
+        id: m.id || String(idx),
+        sender: m.sender || 'আপনি',
+        text: m.text || '',
+        time: m.time || '',
+        isMe: m.isMe ?? true,
+      }))
+    : localMessages;
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [combinedMessages.length]);
+  }, [messages.length]);
 
-  const rangeObj = ROOM_RANGES.find((r) => r.key === roomRange) || ROOM_RANGES[3];
-
-  const selectTimer = (sec: GroupLobbyDurationSec) => {
-    setTimerSec(sec);
-    onSelectGroupDuration?.(sec);
-    setBanner(`টাইমার ${sec} সেকেন্ড সিলেক্ট হয়েছে`);
+  const updateMatches = (next: number) => {
+    const safe = Math.max(1, next);
+    setMatches(safe);
+    onChangeMatchCount?.(safe);
   };
 
-  const selectMatchCount = (n: number) => {
-    setMatches(n);
-    onChangeMatchCount?.(n);
-    setBanner(`ম্যাচ সংখ্যা: ${n}`);
-  };
-
-  const createCustomRoom = (mode: 'DUO' | 'ARENA50' | 'CUSTOM' = 'CUSTOM') => {
-    const cleanCode =
-      customRoomCode.trim().toUpperCase() ||
-      `${mode === 'ARENA50' ? 'A50' : 'LS'}-${Math.floor(1000 + Math.random() * 9000)}`;
-    setCustomRoomCode(cleanCode);
-    setActiveCode(cleanCode);
+  const generateCode = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = '';
+    for (let i = 0; i < 6; i += 1) {
+      code += chars[Math.floor(Math.random() * chars.length)];
+    }
+    setRoomCode(code);
     onCreateRoom?.({
-      roomCode: cleanCode,
-      mode,
+      roomCode: code,
+      mode: arenaCapacity === 150 ? 'ARENA150' : 'ARENA50',
       timerSec,
       matches,
-      roomRange,
-      maxPlayers: rangeObj.maxPlayers,
-      roomTitle: roomTitle.trim() || 'আলোছায়া রুম',
+      maxPlayers: arenaCapacity,
     });
-    setBanner(`রুম তৈরি হয়েছে: ${cleanCode} (${rangeObj.label} জন, ${timerSec}s, ${matches} ম্যাচ)`);
   };
 
-  const deleteRoomOrMatch = () => {
-    onDeleteMatch?.(activeCode);
+  const cancelRoom = () => {
+    onDeleteMatch?.(roomCode);
     onCancelRoom?.();
-    onLeaveGroupLobby?.();
-    setActiveCode(null);
-    setJoinedArena(false);
-    setBanner('রুম / ম্যাচ ডিলিট করা হয়েছে');
+    setRoomCode(null);
   };
 
-  const joinArena = () => {
-    setJoinedArena(true);
-    onJoinGroupLobby?.(timerSec);
-    setBanner(`50-Player Arena-এ যুক্ত হয়েছেন (${timerSec}s টাইমার)`);
+  const copyValue = (val: string) => {
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(val).catch(() => {});
+    }
+    setCopiedText('Copied');
+    window.setTimeout(() => setCopiedText(null), 1600);
   };
 
-  const sendEmote = (em: string) => {
-    setLastEmote(em);
-    onSendLobbyEmote?.(em);
-    setBanner(`ইমোজি পাঠানো হয়েছে: ${em}`);
+  const selectArenaTimer = (sec: GroupLobbyDurationSec) => {
+    setTimerSec(sec);
+    setCountdownLeft(sec);
+    setTimerRunning(true);
+    onSelectGroupDuration?.(sec);
+    onJoinGroupLobby?.(sec, arenaCapacity);
+  };
+
+  const sendEmote = (icon: string, label: string) => {
+    setEmoteBanner(`আপনি পাঠিয়েছেন ${label}`);
+    onSendLobbyEmote?.(icon);
   };
 
   const sendChat = () => {
-    const t = chatText.trim();
-    if (!t) return;
-    onSendLobbyMessage?.(t);
+    const text = chatInput.trim();
+    if (!text) return;
+    const now = new Date();
+    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    onSendLobbyMessage?.(text);
     if (lobbyMessages.length === 0) {
       setLocalMessages((prev) => [
         ...prev,
-        { id: String(Date.now()), sender: playerName || 'Player', text: t, isMe: true },
+        { id: String(Date.now()), sender: 'আপনি', text, time: timeStr, isMe: true },
       ]);
     }
-    setChatText('');
-  };
-
-  const toggleVoice = () => {
-    const next = !voiceOn;
-    setVoiceOn(next);
-    onToggleVoice?.(next);
-    setBanner(next ? 'ভয়েস মাইক চালু' : 'ভয়েস মাইক বন্ধ');
+    setChatInput('');
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-2 backdrop-blur-sm">
-      <div className="flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border-2 border-amber-500/60 bg-gradient-to-b from-[#1a152c] via-[#0e0d1a] to-[#07070e] text-amber-50 shadow-[0_0_40px_rgba(245,158,11,0.25)]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2 backdrop-blur-sm">
+      <div className="flex max-h-[94vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-indigo-400/35 bg-[#12162b] text-slate-100 shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-amber-500/30 bg-[#1e1733] px-4 py-3">
-          <div>
-            <h2 className="text-base font-extrabold tracking-wide text-amber-400">
-              LIGHT &amp; SHADOW — Online Battle &amp; 50-Player Lobby
-            </h2>
-            <p className="text-[11px] text-amber-200/80">
-              {connectionStatus === 'connected' ? '● Online' : connectionStatus} • Timer: {timerSec}s • Range: {rangeObj.label}
-              {activeCode ? ` • Room: ${activeCode}` : ''}
-            </p>
+        <div className="flex items-center justify-between border-b border-indigo-400/20 bg-[#171d3a] px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-sm font-extrabold">
+              🌐
+            </div>
+            <div>
+              <h2 className="text-sm font-extrabold text-white">অনলাইন বন্ধু যুদ্ধ</h2>
+              <p className="text-[11px] text-emerald-300">
+                ● সার্ভার সংযুক্ত • অনলাইন: {Math.max(1, players.length)}
+                {notice ? ` • ${notice}` : ''}
+              </p>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={toggleVoice}
+              onClick={() => {
+                const next = !voiceOn;
+                setVoiceOn(next);
+                onToggleVoice?.(next);
+              }}
               className={`rounded-lg px-2.5 py-1.5 text-xs font-bold ${
-                voiceOn ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-amber-200'
+                voiceOn ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-200'
               }`}
             >
-              {voiceOn ? '🎤 Mic On' : '🔇 Mic Off'}
+              {voiceOn ? '🎤' : '🔇'}
             </button>
             <button
               type="button"
               onClick={() => onClose?.()}
-              className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white"
+              className="rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-slate-700"
             >
               ✕
             </button>
           </div>
         </div>
 
-        {/* Notice */}
-        <div className="flex items-center justify-between border-b border-amber-500/20 bg-amber-500/10 px-4 py-1.5 text-xs text-amber-200">
-          <span className="truncate">{notice || banner}</span>
-          {lastEmote && <span className="ml-2 rounded bg-black/50 px-2 py-0.5 text-base">{lastEmote}</span>}
-        </div>
-
-        {/* Tabs */}
-        <div className="grid grid-cols-4 border-b border-amber-500/25 bg-[#131020] text-xs font-bold">
-          {[
-            ['ALL', '⚔️ রুম ও কন্ট্রোল'],
-            ['ARENA50', '👥 50-Player Lobby'],
-            ['CHAT', '💬 চ্যাট ও ৫০ ইমোজি'],
-            ['INFO', '📋 সব বিবরণ'],
-          ].map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setTab(key as typeof tab)}
-              className={`py-2.5 ${
-                tab === key
-                  ? 'border-b-2 border-amber-400 bg-amber-500/15 text-amber-300'
-                  : 'text-slate-400 hover:text-amber-100'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
         {/* Body */}
-        <div className="flex-1 space-y-3.5 overflow-y-auto p-4">
-          {tab === 'ALL' && (
-            <>
-              {/* Custom Room Code + Range + Create/Delete */}
-              <div className="space-y-3 rounded-xl border border-amber-500/35 bg-[#161326] p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold text-amber-300">নিজের ইচ্ছামতো রুম কোড ও সাইজ</span>
-                  <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[11px] font-bold text-amber-200">
-                    {activeCode ? `সক্রিয়: ${activeCode}` : 'রুম তৈরি হয়নি'}
-                  </span>
-                </div>
+        <div className="flex-1 space-y-3.5 overflow-y-auto p-3.5">
+          {/* Profile Card */}
+          <div className="space-y-2.5 rounded-xl border border-amber-400/25 bg-[#191f3d] p-3.5">
+            <p className="text-xs font-bold text-amber-300">আপনার খেলোয়াড় পরিচয়</p>
+            <div className="flex items-center justify-between rounded-lg bg-black/35 px-3 py-2 text-xs">
+              <span className="font-mono font-bold text-amber-200">
+                {nameInput}
+                {playerTag}
+              </span>
+              <button
+                type="button"
+                onClick={() => copyValue(`${nameInput}${playerTag}`)}
+                className="rounded bg-slate-800 px-2 py-0.5 text-[11px]"
+              >
+                📋
+              </button>
+            </div>
+            <input
+              value={nameInput}
+              onChange={(e) => setNameInput(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-black/45 px-3 py-2 text-xs font-semibold text-white"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const clean = nameInput.trim() || 'Player';
+                setNameInput(clean);
+                onSaveName?.(clean);
+              }}
+              className="w-full rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 py-2.5 text-xs font-extrabold text-slate-950"
+            >
+              নাম সংরক্ষণ
+            </button>
+          </div>
 
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <input
-                    value={customRoomCode}
-                    onChange={(e) => setCustomRoomCode(e.target.value)}
-                    placeholder="কাস্টম রুম কোড লিখুন (যেমন: MITHU50)"
-                    className="rounded-lg border border-amber-500/30 bg-black/65 px-3 py-2 text-xs text-white"
-                  />
-                  <input
-                    value={roomTitle}
-                    onChange={(e) => setRoomTitle(e.target.value)}
-                    placeholder="রুমের নাম..."
-                    className="rounded-lg border border-slate-700 bg-black/65 px-3 py-2 text-xs text-white"
-                  />
-                </div>
+          {/* Match Count Selector */}
+          <div className="space-y-2.5 rounded-xl border border-amber-400/25 bg-[#191f3d] p-3.5">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-bold text-amber-300">কয়টি ম্যাচ খেলবেন (ম্যাচ সংখ্যা)</p>
+              <span className="rounded-md bg-amber-500/20 px-2.5 py-0.5 text-xs font-extrabold text-amber-200">
+                {matches}টি ম্যাচ
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {[1, 10, 50].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => updateMatches(n)}
+                  className={`rounded-lg py-2 text-xs font-bold ${
+                    matches === n ? 'bg-amber-500 text-slate-950' : 'bg-black/40 text-slate-200'
+                  }`}
+                >
+                  {n}টি ম্যাচ
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2 rounded-lg bg-black/40 p-2">
+              <span className="rounded bg-amber-500 px-2.5 py-1 text-xs font-extrabold text-slate-950">
+                {matches}টি ম্যাচ
+              </span>
+              <button
+                type="button"
+                onClick={() => updateMatches(matches - 1)}
+                className="flex-1 rounded bg-slate-800 py-1.5 text-xs font-bold"
+              >
+                −
+              </button>
+              <span className="px-2 text-xs font-extrabold">{matches}</span>
+              <button
+                type="button"
+                onClick={() => updateMatches(matches + 1)}
+                className="flex-1 rounded bg-slate-800 py-1.5 text-xs font-bold"
+              >
+                +
+              </button>
+              <button
+                type="button"
+                onClick={() => updateMatches(matches + 10)}
+                className="rounded bg-indigo-600 px-2.5 py-1.5 text-xs font-extrabold text-white"
+              >
+                +১০
+              </button>
+            </div>
+          </div>
 
-                <div className="flex flex-wrap gap-1.5">
-                  {ROOM_RANGES.map((r) => (
-                    <button
-                      key={r.key}
-                      type="button"
-                      onClick={() => {
-                        setRoomRange(r.key);
-                        setBanner(`রুম সাইজ সিলেক্ট: ${r.label} জন`);
-                      }}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
-                        roomRange === r.key ? 'bg-amber-500 text-black' : 'bg-slate-800 text-amber-100'
-                      }`}
-                    >
-                      {r.label} জন
-                    </button>
-                  ))}
-                </div>
-
-                <div>
-                  <p className="mb-1.5 text-[11px] font-bold text-slate-300">টাইমার সিলেক্ট করুন (10s – 60s): {timerSec}s</p>
-                  <div className="grid grid-cols-6 gap-1.5">
-                    {TIMERS_6.map((sec) => (
-                      <button
-                        key={sec}
-                        type="button"
-                        onClick={() => selectTimer(sec)}
-                        className={`rounded-lg py-2 text-xs font-extrabold ${
-                          timerSec === sec ? 'bg-emerald-500 text-black' : 'bg-slate-800 text-amber-100'
-                        }`}
-                      >
-                        {sec}s
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {MATCH_OPTIONS.map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      onClick={() => selectMatchCount(n)}
-                      className={`rounded-lg px-3 py-1 text-xs font-bold ${
-                        matches === n ? 'bg-indigo-500 text-white' : 'bg-slate-800 text-slate-200'
-                      }`}
-                    >
-                      {n} ম্যাচ
-                    </button>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  <button
-                    type="button"
-                    onClick={() => createCustomRoom('CUSTOM')}
-                    className="rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 py-2.5 text-xs font-extrabold text-black"
-                  >
-                    + রুম তৈরি করুন
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!joinCode.trim()) return;
-                      onJoinRoomCode?.(joinCode.trim());
-                      setBanner(`কোডে জয়েন পাঠানো হয়েছে: ${joinCode.trim()}`);
-                    }}
-                    className="rounded-xl bg-indigo-600 py-2.5 text-xs font-bold text-white"
-                  >
-                    কোডে ঢুকুন
-                  </button>
-                  <button
-                    type="button"
-                    onClick={deleteRoomOrMatch}
-                    className="rounded-xl bg-rose-700 py-2.5 text-xs font-bold text-white"
-                  >
-                    🗑 ম্যাচ / রুম ডিলিট
-                  </button>
-                </div>
-
-                <input
-                  value={joinCode}
-                  onChange={(e) => setJoinCode(e.target.value)}
-                  placeholder="অন্যের রুম কোড দিয়ে জয়েন করতে এখানে লিখুন..."
-                  className="w-full rounded-lg border border-slate-700 bg-black/65 px-3 py-2 text-xs text-white"
-                />
+          {/* 50 / 150 Arena Timer Lobby */}
+          <div className="space-y-3 rounded-xl border border-indigo-400/30 bg-[#171c36] p-3.5">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-extrabold text-amber-300">
+                  {arenaCapacity} জন গ্রুপ লবি
+                </h3>
+                <p className="text-[11px] text-slate-300">
+                  অটো-স্টার্ট টাইমার বাটন চাপুন — সিলেক্ট ও কাউন্টডাউন সাথে সাথে শুরু হবে
+                </p>
               </div>
-
-              {/* Players & Name */}
-              <div className="space-y-2.5 rounded-xl border border-slate-800 bg-[#161326] p-3.5">
-                <div className="flex gap-2">
-                  <input
-                    value={playerName}
-                    onChange={(e) => setPlayerName(e.target.value)}
-                    placeholder="আপনার নাম..."
-                    className="flex-1 rounded-lg border border-slate-700 bg-black/65 px-3 py-2 text-xs"
-                  />
+              <div className="flex gap-1">
+                {([50, 150] as ArenaCapacityOption[]).map((cap) => (
                   <button
+                    key={cap}
                     type="button"
-                    onClick={() => {
-                      const clean = playerName.trim() || 'Player';
-                      setPlayerName(clean);
-                      onSaveName?.(clean);
-                      setBanner(`নাম সেভ হয়েছে: ${clean}`);
-                    }}
-                    className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-extrabold text-black"
+                    onClick={() => setArenaCapacity(cap)}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-extrabold ${
+                      arenaCapacity === cap ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-200'
+                    }`}
                   >
-                    নাম সেভ
+                    {cap} জন
                   </button>
-                </div>
-
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-amber-300">অনলাইন প্লেয়ার ({players.length})</span>
-                  <div className="flex gap-1.5">
-                    <input
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      placeholder="খুঁজুন..."
-                      className="w-28 rounded border border-slate-700 bg-black/65 px-2 py-1 text-[11px]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => onRefreshPlayers?.(search)}
-                      className="rounded bg-slate-800 px-2.5 py-1 text-[11px] font-bold"
-                    >
-                      ↻
-                    </button>
-                  </div>
-                </div>
-
-                {players.length === 0 ? (
-                  <p className="py-2 text-center text-xs text-slate-400">এখনো কোনো অনলাইন প্লেয়ার তালিকাভুক্ত নেই</p>
-                ) : (
-                  players.map((p, i) => {
-                    const id = p.playerId || p.id || String(i);
-                    const invited = invitedTargets.includes(id);
-                    return (
-                      <div key={id} className="flex items-center justify-between rounded-lg bg-black/50 px-3 py-2 text-xs">
-                        <span>{p.name || 'Player'}</span>
-                        <button
-                          type="button"
-                          disabled={invited}
-                          onClick={() => onInvitePlayer?.(id)}
-                          className="rounded bg-amber-500 px-2.5 py-1 font-bold text-black disabled:opacity-50"
-                        >
-                          {invited ? 'আমন্ত্রিত' : 'ইনভাইট'}
-                        </button>
-                      </div>
-                    );
-                  })
-                )}
+                ))}
               </div>
-            </>
-          )}
+            </div>
 
-          {tab === 'ARENA50' && (
-            <div className="space-y-4 rounded-xl border border-amber-500/40 bg-[#161326] p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-extrabold text-amber-300">50-Player Group Lobby</h3>
-                  <p className="text-xs text-slate-400">
-                    {joinedArena ? '● Arena Joined' : 'Open seats'} • {groupLobby?.playersCount ?? 0}/{groupLobby?.maxPlayers ?? 50}
-                  </p>
-                </div>
-                <span className="rounded-lg bg-amber-500/20 px-3 py-1 text-sm font-extrabold text-amber-200">
-                  {timerSec}s
-                </span>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-                {TIMERS_6.map((sec) => (
+            <div className="grid grid-cols-3 gap-2">
+              {TIMERS.map((sec) => {
+                const active = timerSec === sec;
+                return (
                   <button
                     key={sec}
                     type="button"
-                    onClick={() => selectTimer(sec)}
-                    className={`rounded-xl py-3 text-xs font-extrabold ${
-                      timerSec === sec
-                        ? 'bg-gradient-to-r from-amber-500 to-yellow-400 text-black'
-                        : 'bg-slate-800 text-amber-100'
+                    onClick={() => selectArenaTimer(sec)}
+                    className={`rounded-xl py-2.5 text-xs font-extrabold transition ${
+                      active
+                        ? 'bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 shadow'
+                        : 'bg-slate-800/90 text-slate-100 hover:bg-slate-700'
                     }`}
                   >
-                    {sec}s
+                    {sec}সে
                   </button>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                <button
-                  type="button"
-                  onClick={() => createCustomRoom('ARENA50')}
-                  className="rounded-xl bg-amber-500 py-3 text-xs font-extrabold text-black"
-                >
-                  + 50-Player Room
-                </button>
-                <button
-                  type="button"
-                  onClick={joinArena}
-                  className="rounded-xl bg-emerald-600 py-3 text-xs font-extrabold text-white"
-                >
-                  Join 50-Player Arena
-                </button>
-                <button
-                  type="button"
-                  onClick={deleteRoomOrMatch}
-                  className="rounded-xl bg-rose-600 py-3 text-xs font-extrabold text-white"
-                >
-                  Leave / Delete
-                </button>
+                );
+              })}
+              <div className="flex items-center justify-center rounded-xl border border-slate-700 bg-black/50 font-mono text-xs font-extrabold text-amber-300">
+                ⏱ {formatCountdown(countdownLeft)}
               </div>
             </div>
-          )}
 
-          {tab === 'CHAT' && (
-            <div className="flex h-[54vh] flex-col space-y-2.5">
-              <div className="grid max-h-28 grid-cols-10 gap-1 overflow-y-auto rounded-xl border border-amber-500/25 bg-black/50 p-2">
-                {EMOTES_50.map((em) => (
+            <button
+              type="button"
+              onClick={() => {
+                setJoinedArena(true);
+                setTimerRunning(true);
+                onJoinGroupLobby?.(timerSec, arenaCapacity);
+              }}
+              className="w-full rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 py-3 text-xs font-extrabold text-slate-950"
+            >
+              {joinedArena ? '● যুক্ত আছেন' : '▶'} {arenaCapacity} জন লড়াইয়ে যোগ দিন • {timerSec}সে
+            </button>
+          </div>
+
+          {/* Room Code Create / Join / Cancel */}
+          <div className="space-y-2.5 rounded-xl border border-indigo-400/25 bg-[#191f3d] p-3.5">
+            <p className="text-xs font-bold text-indigo-200">সরাসরি রুম কোড ও আমন্ত্রণ লিংক</p>
+            <button
+              type="button"
+              onClick={generateCode}
+              className="w-full rounded-xl bg-indigo-600 py-2.5 text-xs font-extrabold text-white hover:bg-indigo-500"
+            >
+              + রুম তৈরি ও লিংক কপি
+            </button>
+
+            {roomCode && (
+              <div className="space-y-2 rounded-xl border border-indigo-400/35 bg-black/45 p-3">
+                <div className="flex items-center justify-between text-[11px] text-slate-300">
+                  <span>রুম কোড • মেয়াদ: {formatCountdown(countdownLeft)}</span>
+                  <span className="rounded bg-amber-500/20 px-2 py-0.5 font-bold text-amber-200">
+                    সেটআপ: {matches}টি ম্যাচ
+                  </span>
+                </div>
+                <p className="font-mono text-xl font-black tracking-widest text-white">{roomCode}</p>
+                <div className="grid grid-cols-2 gap-2">
                   <button
-                    key={em}
                     type="button"
-                    onClick={() => sendEmote(em)}
-                    className="rounded bg-slate-800/90 py-1 text-base hover:bg-amber-500/30"
+                    onClick={() => copyValue(roomCode)}
+                    className="rounded-lg bg-slate-800 py-2 text-xs font-bold"
                   >
-                    {em}
+                    📋 কোড কপি
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    onClick={() => copyValue(`?room=${roomCode}`)}
+                    className="rounded-lg bg-indigo-600 py-2 text-xs font-bold text-white"
+                  >
+                    🔗 লিংক কপি করুন
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={cancelRoom}
+                  className="w-full rounded-lg bg-rose-600 py-2 text-xs font-bold text-white"
+                >
+                  বাতিল
+                </button>
               </div>
+            )}
 
-              <div className="flex-1 space-y-2 overflow-y-auto rounded-xl border border-slate-800 bg-black/60 p-3">
-                {combinedMessages.length === 0 ? (
-                  <p className="py-8 text-center text-xs text-slate-500">কোনো মেসেজ নেই</p>
-                ) : (
-                  combinedMessages.map((m, i) => {
-                    const id = m.id || String(i);
-                    return (
-                      <div key={id} className="rounded-lg bg-slate-900 p-2 text-xs">
-                        <div className="mb-1 flex justify-between">
-                          <span className="font-bold text-amber-300">{m.sender || 'Player'}</span>
+            <div className="flex gap-2">
+              <input
+                value={joinCode}
+                onChange={(e) => setJoinCode(e.target.value)}
+                placeholder="রুম কোড বা লিংক লিখুন..."
+                className="flex-1 rounded-lg border border-slate-700 bg-black/45 px-3 py-2 text-xs text-white"
+              />
+              <button
+                type="button"
+                onClick={() => joinCode.trim() && onJoinRoomCode?.(joinCode.trim())}
+                className="rounded-lg bg-slate-800 px-3.5 py-2 text-xs font-bold"
+              >
+                → যোগ দিন
+              </button>
+            </div>
+          </div>
+
+          {/* Online Players */}
+          <div className="space-y-2 rounded-xl border border-slate-800 bg-[#171c36] p-3.5">
+            <div className="flex items-center justify-between text-xs font-bold">
+              <span>👥 সক্রিয় খেলোয়াড় • {players.length} জন</span>
+              <button
+                type="button"
+                onClick={() => onRefreshPlayers?.(searchQuery)}
+                className="rounded bg-slate-800 px-2.5 py-1 text-[11px]"
+              >
+                ↻ রিফ্রেশ
+              </button>
+            </div>
+            <input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="বন্ধুর নাম বা #ট্যাগ দিয়ে খুঁজুন..."
+              className="w-full rounded-lg border border-slate-700 bg-black/45 px-3 py-2 text-xs"
+            />
+            {players.length === 0 ? (
+              <p className="rounded-lg bg-black/30 py-3 text-center text-xs text-slate-400">
+                এখনো অন্য কোনো খেলোয়াড় অনলাইনে নেই।
+              </p>
+            ) : (
+              players.map((p, i) => {
+                const id = p.playerId || p.id || String(i);
+                const invited = invitedTargets.includes(id);
+                return (
+                  <div key={id} className="flex items-center justify-between rounded-lg bg-black/40 px-3 py-2 text-xs">
+                    <span>{p.name || 'Player'}</span>
+                    <button
+                      type="button"
+                      disabled={invited}
+                      onClick={() => onInvitePlayer?.(id)}
+                      className="rounded bg-amber-500 px-2.5 py-1 font-bold text-slate-950 disabled:opacity-50"
+                    >
+                      {invited ? 'আমন্ত্রিত' : 'ইনভাইট'}
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Labeled Emotes */}
+          <div className="space-y-2.5 rounded-xl border border-slate-800 bg-[#171c36] p-3.5">
+            <div className="flex items-center justify-between text-xs font-bold">
+              <span>✨ ইমোজি ({LABELED_EMOTES.length})</span>
+              {copiedText && <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px]">{copiedText}</span>}
+            </div>
+            {emoteBanner && (
+              <div className="rounded-lg border border-amber-400/35 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-200">
+                {emoteBanner}
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              {LABELED_EMOTES.map((em) => (
+                <button
+                  key={em.label}
+                  type="button"
+                  onClick={() => sendEmote(em.icon, em.label)}
+                  className="flex items-center justify-center gap-2 rounded-xl border border-slate-700/80 bg-black/45 py-2.5 text-xs font-bold hover:border-amber-400/60"
+                >
+                  <span className="text-base">{em.icon}</span>
+                  <span>{em.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Lobby Text Chat */}
+          <div className="space-y-2.5 rounded-xl border border-slate-800 bg-[#171c36] p-3.5">
+            <button
+              type="button"
+              onClick={() => setChatOpen((v) => !v)}
+              className="flex w-full items-center justify-between text-xs font-bold"
+            >
+              <span>💬 লবি টেক্সট চ্যাট</span>
+              <span>{chatOpen ? '▲' : '▼'}</span>
+            </button>
+            {chatOpen && (
+              <>
+                <div className="max-h-48 space-y-2 overflow-y-auto rounded-xl bg-black/45 p-3">
+                  {messages.length === 0 ? (
+                    <p className="py-5 text-center text-xs text-slate-400">
+                      অনলাইনে থাকা বন্ধুদের সাথে এখান থেকে বার্তা পাঠান...
+                    </p>
+                  ) : (
+                    messages.map((m) => (
+                      <div key={m.id} className="rounded-lg border border-indigo-400/20 bg-[#1c2344] p-2.5 text-xs">
+                        <div className="mb-1 flex items-center justify-between text-[11px] text-emerald-300">
+                          <span className="font-bold">
+                            {m.sender} {playerTag} {m.time}
+                          </span>
                           {m.isMe && (
-                            <div className="flex gap-2 text-[10px]">
+                            <div className="flex gap-2">
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setEditingId(id);
-                                  setEditingText(m.text || '');
+                                  setEditingId(m.id);
+                                  setEditingText(m.text);
                                 }}
-                                className="text-sky-400"
                               >
-                                এডিট
+                                ✎
                               </button>
                               <button
                                 type="button"
                                 onClick={() => {
-                                  onDeleteLobbyMessage?.(id);
-                                  setLocalMessages((prev) => prev.filter((x) => x.id !== id));
+                                  onDeleteLobbyMessage?.(m.id);
+                                  setLocalMessages((prev) => prev.filter((x) => x.id !== m.id));
                                 }}
-                                className="text-rose-400"
                               >
-                                ডিলিট
+                                🗑
                               </button>
                             </div>
                           )}
                         </div>
-                        {editingId === id ? (
-                          <div className="flex gap-1">
+                        {editingId === m.id ? (
+                          <div className="flex gap-1.5">
                             <input
                               value={editingText}
                               onChange={(e) => setEditingText(e.target.value)}
-                              className="flex-1 rounded bg-black px-2 py-1"
+                              className="flex-1 rounded bg-black/60 px-2 py-1 text-white"
                             />
                             <button
                               type="button"
                               onClick={() => {
                                 const t = editingText.trim();
                                 if (t) {
-                                  onEditLobbyMessage?.(id, t);
+                                  onEditLobbyMessage?.(m.id, t);
                                   setLocalMessages((prev) =>
-                                    prev.map((x) => (x.id === id ? { ...x, text: t } : x))
+                                    prev.map((x) => (x.id === m.id ? { ...x, text: t } : x))
                                   );
                                 }
                                 setEditingId(null);
                               }}
-                              className="rounded bg-emerald-600 px-2 py-1 text-[10px]"
+                              className="rounded bg-emerald-600 px-2 py-1 text-[11px] font-bold"
                             >
                               সেভ
                             </button>
                           </div>
                         ) : (
-                          <p>{m.text}</p>
+                          <p className="text-white">{m.text}</p>
                         )}
                       </div>
-                    );
-                  })
-                )}
-                <div ref={chatEndRef} />
-              </div>
-
-              <div className="flex gap-2">
-                <input
-                  value={chatText}
-                  onChange={(e) => setChatText(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && sendChat()}
-                  placeholder="মেসেজ লিখুন..."
-                  className="flex-1 rounded-xl border border-amber-500/30 bg-black/70 px-3 py-2 text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={sendChat}
-                  className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-extrabold text-black"
-                >
-                  পাঠান
-                </button>
-              </div>
-            </div>
-          )}
-
-          {tab === 'INFO' && (
-            <div className="space-y-3 rounded-xl border border-amber-500/35 bg-[#161326] p-4 text-xs">
-              <h3 className="text-sm font-extrabold text-amber-400">LIGHT &amp; SHADOW — গেমের সব বিবরণ</h3>
-              <ul className="space-y-1.5 text-slate-200">
-                <li>• প্লেয়ার নাম: <strong>{playerName}</strong></li>
-                <li>• কানেকশন স্ট্যাটাস: <strong>{connectionStatus}</strong></li>
-                <li>• সক্রিয় রুম কোড: <strong>{activeCode || 'নেই'}</strong></li>
-                <li>• রুম সাইজ রেঞ্জ: <strong>{rangeObj.label} জন (ম্যাক্স {rangeObj.maxPlayers})</strong></li>
-                <li>• টাইমার: <strong>{timerSec} সেকেন্ড</strong> (10s, 20s, 30s, 40s, 50s, 60s সমর্থিত)</li>
-                <li>• ম্যাচ সংখ্যা: <strong>{matches} ম্যাচ</strong></li>
-                <li>• ভয়েস মাইক: <strong>{voiceOn ? 'চালু' : 'বন্ধ'}</strong></li>
-                <li>• চ্যাট ও ইমোজি: <strong>৫০টি কুইক ইমোজি + এডিট/ডিলিট মেসেজ</strong></li>
-                <li>• ম্যাচ/রুম ডিলিট: <strong>যেকোনো সময় বাতিল বা ডিলিট করা যাবে</strong></li>
-              </ul>
-            </div>
-          )}
+                    ))
+                  )}
+                  <div ref={chatEndRef} />
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && sendChat()}
+                    placeholder="এখানে মেসেজ লিখুন..."
+                    className="flex-1 rounded-xl border border-slate-700 bg-black/50 px-3 py-2 text-xs text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={sendChat}
+                    className="rounded-xl bg-slate-800 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-600"
+                  >
+                    ➤ পাঠান
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </div>
     </div>
