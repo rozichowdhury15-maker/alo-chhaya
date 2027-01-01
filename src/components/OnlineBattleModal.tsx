@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 
 export type GroupLobbyDurationSec = 10 | 20 | 30 | 50 | 60;
-export type ArenaCapacityOption = 50 | 150;
 
 export interface OnlineBattleModalProps {
   lang?: string;
@@ -26,13 +25,7 @@ export interface OnlineBattleModalProps {
   onSaveName?: (name: string) => void;
   onChangeMatchCount?: (count: number) => void;
   onInvitePlayer?: (targetId: string) => void;
-  onCreateRoom?: (opts?: {
-    roomCode?: string;
-    mode?: 'DUO' | 'ARENA50' | 'ARENA150' | 'CUSTOM';
-    timerSec?: GroupLobbyDurationSec;
-    matches?: number;
-    maxPlayers?: ArenaCapacityOption;
-  }) => void;
+  onCreateRoom?: (opts?: { roomCode?: string; timerSec?: GroupLobbyDurationSec; matches?: number }) => void;
   onCancelRoom?: () => void;
   onDeleteMatch?: (roomCode?: string | null) => void;
   onJoinRoomCode?: (codeOrUrl: string) => void;
@@ -41,16 +34,16 @@ export interface OnlineBattleModalProps {
   onEditLobbyMessage?: (id: string, text: string) => void;
   onSendLobbyEmote?: (emote: string) => void;
   onRefreshPlayers?: (query?: string) => void;
-  onJoinGroupLobby?: (durationSec: GroupLobbyDurationSec, maxPlayers?: ArenaCapacityOption) => void;
+  onJoinGroupLobby?: (durationSec: GroupLobbyDurationSec) => void;
   onLeaveGroupLobby?: () => void;
-  onSelectGroupDuration?: (sec: GroupLobbyDurationSec) => void;
+  onSelectGroupDuration?: (sec: GroupLobbyDurationSec | null) => void;
   onToggleVoice?: (enabled: boolean) => void;
   onClose?: () => void;
 }
 
 const TIMERS: GroupLobbyDurationSec[] = [10, 20, 30, 50, 60];
 
-const LABELED_EMOTES = [
+const EMOTES = [
   { icon: '😭', label: 'কান্না' },
   { icon: '😂', label: 'হাসি' },
   { icon: '🏆', label: 'জয়' },
@@ -61,22 +54,17 @@ const LABELED_EMOTES = [
   { icon: '😎', label: 'কুল' },
   { icon: '👑', label: 'রাজা' },
   { icon: '💪', label: 'শক্তি' },
-  { icon: '💯', label: '১০০% সেরা' },
-  { icon: '⚡', label: 'বিদ্যুৎ গতি' },
-  { icon: '⚔️', label: 'যুদ্ধ শুরু' },
-  { icon: '🎮', label: 'চ্যাম্পিয়ন' },
 ];
 
-const formatCountdown = (sec: number) => {
-  const safe = Math.max(0, sec);
-  const mins = Math.floor(safe / 60);
-  const rem = safe % 60;
-  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+const fmtTime = (sec: number) => {
+  const s = Math.max(0, sec);
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
 };
 
 export const OnlineBattleModal: React.FC<OnlineBattleModalProps> = ({
   profile,
-  connectionStatus = 'connected',
   players = [],
   invitedTargets = [],
   activeRoomCode,
@@ -105,28 +93,31 @@ export const OnlineBattleModal: React.FC<OnlineBattleModalProps> = ({
   onClose,
 }) => {
   const [nameInput, setNameInput] = useState(profile?.name || 'MUSTAKIM CHOWDHURY');
-  const [playerTag, setPlayerTag] = useState(profile?.playerId || '#39CE');
+  const tag = profile?.playerId || '#39CE';
   const [matches, setMatches] = useState<number>(matchCount || 40);
   const [roomCode, setRoomCode] = useState<string | null>(activeRoomCode || null);
   const [joinCode, setJoinCode] = useState(initialJoinCode);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [search, setSearch] = useState('');
   const [voiceOn, setVoiceOn] = useState(false);
 
-  const [arenaCapacity, setArenaCapacity] = useState<ArenaCapacityOption>(50);
-  const [timerSec, setTimerSec] = useState<GroupLobbyDurationSec>(groupLobby?.durationSec || 10);
-  const [countdownLeft, setCountdownLeft] = useState<number>(groupLobby?.durationSec || 10);
-  const [timerRunning, setTimerRunning] = useState<boolean>(false);
-  const [joinedArena, setJoinedArena] = useState<boolean>(false);
+  // Special focus: Timer select + delete
+  const [selectedTimer, setSelectedTimer] = useState<GroupLobbyDurationSec | null>(
+    groupLobby?.durationSec || 10
+  );
+  const [timerLeft, setTimerLeft] = useState<number>(groupLobby?.durationSec || 10);
+  const [timerActive, setTimerActive] = useState(false);
 
-  const [emoteBanner, setEmoteBanner] = useState<string | null>(null);
-  const [copiedText, setCopiedText] = useState<string | null>(null);
-  const [chatOpen, setChatOpen] = useState<boolean>(true);
-  const [chatInput, setChatInput] = useState<string>('');
-  const [localMessages, setLocalMessages] = useState<
+  // Special focus: Message assistant when alone
+  const [assistantEnabled, setAssistantEnabled] = useState(true);
+  const [emoteToast, setEmoteToast] = useState<string | null>(null);
+  const [copiedToast, setCopiedToast] = useState<string | null>(null);
+  const [chatOpen, setChatOpen] = useState(true);
+  const [chatInput, setChatInput] = useState('');
+  const [localMsgs, setLocalMsgs] = useState<
     Array<{ id: string; sender: string; text: string; time: string; isMe?: boolean }>
   >([]);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editingText, setEditingText] = useState<string>('');
+  const [editingText, setEditingText] = useState('');
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -134,107 +125,99 @@ export const OnlineBattleModal: React.FC<OnlineBattleModalProps> = ({
   }, [activeRoomCode]);
 
   useEffect(() => {
-    if (groupLobby?.durationSec) {
-      setTimerSec(groupLobby.durationSec);
-      setCountdownLeft(groupLobby.durationSec);
-    }
-  }, [groupLobby?.durationSec]);
-
-  useEffect(() => {
-    if (latestLobbyEmote?.emote) {
-      setEmoteBanner(`আপনি পাঠিয়েছেন ${latestLobbyEmote.emote}`);
-    }
+    if (latestLobbyEmote?.emote) setEmoteToast(`আপনি পাঠিয়েছেন ${latestLobbyEmote.emote}`);
   }, [latestLobbyEmote]);
 
   useEffect(() => {
-    if (!timerRunning) return;
+    if (!timerActive || selectedTimer === null) return;
     const id = window.setInterval(() => {
-      setCountdownLeft((prev) => {
+      setTimerLeft((prev) => {
         if (prev <= 1) {
-          setTimerRunning(false);
+          setTimerActive(false);
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [timerRunning]);
+  }, [timerActive, selectedTimer]);
 
-  const messages = lobbyMessages.length > 0
-    ? lobbyMessages.map((m, idx) => ({
-        id: m.id || String(idx),
-        sender: m.sender || 'আপনি',
-        text: m.text || '',
-        time: m.time || '',
-        isMe: m.isMe ?? true,
-      }))
-    : localMessages;
+  const messages =
+    lobbyMessages.length > 0
+      ? lobbyMessages.map((m, i) => ({
+          id: m.id || String(i),
+          sender: m.sender || 'আপনি',
+          text: m.text || '',
+          time: m.time || '',
+          isMe: m.isMe ?? true,
+        }))
+      : localMsgs;
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length]);
 
-  const updateMatches = (next: number) => {
-    const safe = Math.max(1, next);
+  const setMatchesSafe = (n: number) => {
+    const safe = Math.max(1, n);
     setMatches(safe);
     onChangeMatchCount?.(safe);
   };
 
-  const generateCode = () => {
+  const handleTimerSelect = (sec: GroupLobbyDurationSec) => {
+    setSelectedTimer(sec);
+    setTimerLeft(sec);
+    setTimerActive(true);
+    onSelectGroupDuration?.(sec);
+    onJoinGroupLobby?.(sec);
+  };
+
+  const handleDeleteTimer = () => {
+    setSelectedTimer(null);
+    setTimerLeft(0);
+    setTimerActive(false);
+    onSelectGroupDuration?.(null);
+    onLeaveGroupLobby?.();
+  };
+
+  const handleCreateRoom = () => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let code = '';
-    for (let i = 0; i < 6; i += 1) {
-      code += chars[Math.floor(Math.random() * chars.length)];
-    }
+    for (let i = 0; i < 6; i += 1) code += chars[Math.floor(Math.random() * chars.length)];
     setRoomCode(code);
-    onCreateRoom?.({
-      roomCode: code,
-      mode: arenaCapacity === 150 ? 'ARENA150' : 'ARENA50',
-      timerSec,
-      matches,
-      maxPlayers: arenaCapacity,
-    });
+    onCreateRoom?.({ roomCode: code, timerSec: selectedTimer || 10, matches });
   };
 
-  const cancelRoom = () => {
-    onDeleteMatch?.(roomCode);
-    onCancelRoom?.();
-    setRoomCode(null);
+  const copyText = (txt: string) => {
+    navigator.clipboard?.writeText?.(txt).catch(() => {});
+    setCopiedToast('Copied');
+    window.setTimeout(() => setCopiedToast(null), 1500);
   };
 
-  const copyValue = (val: string) => {
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(val).catch(() => {});
-    }
-    setCopiedText('Copied');
-    window.setTimeout(() => setCopiedText(null), 1600);
-  };
-
-  const selectArenaTimer = (sec: GroupLobbyDurationSec) => {
-    setTimerSec(sec);
-    setCountdownLeft(sec);
-    setTimerRunning(true);
-    onSelectGroupDuration?.(sec);
-    onJoinGroupLobby?.(sec, arenaCapacity);
-  };
-
-  const sendEmote = (icon: string, label: string) => {
-    setEmoteBanner(`আপনি পাঠিয়েছেন ${label}`);
-    onSendLobbyEmote?.(icon);
-  };
-
-  const sendChat = () => {
+  const handleSendChat = () => {
     const text = chatInput.trim();
     if (!text) return;
     const now = new Date();
-    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const t = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const userMsg = { id: `${Date.now()}`, sender: 'আপনি', text, time: t, isMe: true };
+
     onSendLobbyMessage?.(text);
-    if (lobbyMessages.length === 0) {
-      setLocalMessages((prev) => [
-        ...prev,
-        { id: String(Date.now()), sender: 'আপনি', text, time: timeStr, isMe: true },
-      ]);
-    }
+    setLocalMsgs((prev) => {
+      const next = [...prev, userMsg];
+      if (assistantEnabled && players.length === 0) {
+        const reply =
+          selectedTimer !== null
+            ? `অ্যাসিস্ট্যান্ট: লবিতে আপনি একা আছেন। টাইমার ${selectedTimer}সে সেট আছে—রুম কোড শেয়ার করুন বা 50-Player Arena-এ অপেক্ষা করুন।`
+            : 'অ্যাসিস্ট্যান্ট: লবিতে আপনি একা আছেন। আগে একটি টাইমার (10s–60s) সিলেক্ট করে রুম তৈরি করুন।';
+        next.push({
+          id: `${Date.now()}-ai`,
+          sender: 'মেসেজ অ্যাসিস্ট্যান্ট',
+          text: reply,
+          time: t,
+          isMe: false,
+        });
+      }
+      return next;
+    });
     setChatInput('');
   };
 
@@ -243,17 +226,12 @@ export const OnlineBattleModal: React.FC<OnlineBattleModalProps> = ({
       <div className="flex max-h-[94vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-indigo-400/35 bg-[#12162b] text-slate-100 shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-indigo-400/20 bg-[#171d3a] px-4 py-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-sm font-extrabold">
-              🌐
-            </div>
-            <div>
-              <h2 className="text-sm font-extrabold text-white">অনলাইন বন্ধু যুদ্ধ</h2>
-              <p className="text-[11px] text-emerald-300">
-                ● সার্ভার সংযুক্ত • অনলাইন: {Math.max(1, players.length)}
-                {notice ? ` • ${notice}` : ''}
-              </p>
-            </div>
+          <div>
+            <h2 className="text-sm font-extrabold text-white">অনলাইন বন্ধু যুদ্ধ</h2>
+            <p className="text-[11px] text-emerald-300">
+              ● সার্ভার সংযুক্ত • অনলাইন: {players.length}
+              {notice ? ` • ${notice}` : ''}
+            </p>
           </div>
           <div className="flex items-center gap-1.5">
             <button
@@ -272,28 +250,23 @@ export const OnlineBattleModal: React.FC<OnlineBattleModalProps> = ({
             <button
               type="button"
               onClick={() => onClose?.()}
-              className="rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-slate-700"
+              className="rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-white"
             >
               ✕
             </button>
           </div>
         </div>
 
-        {/* Body */}
         <div className="flex-1 space-y-3.5 overflow-y-auto p-3.5">
-          {/* Profile Card */}
-          <div className="space-y-2.5 rounded-xl border border-amber-400/25 bg-[#191f3d] p-3.5">
+          {/* Profile */}
+          <div className="space-y-2 rounded-xl border border-amber-400/25 bg-[#191f3d] p-3.5">
             <p className="text-xs font-bold text-amber-300">আপনার খেলোয়াড় পরিচয়</p>
             <div className="flex items-center justify-between rounded-lg bg-black/35 px-3 py-2 text-xs">
               <span className="font-mono font-bold text-amber-200">
                 {nameInput}
-                {playerTag}
+                {tag}
               </span>
-              <button
-                type="button"
-                onClick={() => copyValue(`${nameInput}${playerTag}`)}
-                className="rounded bg-slate-800 px-2 py-0.5 text-[11px]"
-              >
+              <button type="button" onClick={() => copyText(`${nameInput}${tag}`)} className="rounded bg-slate-800 px-2 py-0.5">
                 📋
               </button>
             </div>
@@ -315,11 +288,11 @@ export const OnlineBattleModal: React.FC<OnlineBattleModalProps> = ({
             </button>
           </div>
 
-          {/* Match Count Selector */}
-          <div className="space-y-2.5 rounded-xl border border-amber-400/25 bg-[#191f3d] p-3.5">
+          {/* Match count */}
+          <div className="space-y-2 rounded-xl border border-amber-400/25 bg-[#191f3d] p-3.5">
             <div className="flex items-center justify-between">
               <p className="text-xs font-bold text-amber-300">কয়টি ম্যাচ খেলবেন (ম্যাচ সংখ্যা)</p>
-              <span className="rounded-md bg-amber-500/20 px-2.5 py-0.5 text-xs font-extrabold text-amber-200">
+              <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs font-extrabold text-amber-200">
                 {matches}টি ম্যাচ
               </span>
             </div>
@@ -328,7 +301,7 @@ export const OnlineBattleModal: React.FC<OnlineBattleModalProps> = ({
                 <button
                   key={n}
                   type="button"
-                  onClick={() => updateMatches(n)}
+                  onClick={() => setMatchesSafe(n)}
                   className={`rounded-lg py-2 text-xs font-bold ${
                     matches === n ? 'bg-amber-500 text-slate-950' : 'bg-black/40 text-slate-200'
                   }`}
@@ -341,140 +314,87 @@ export const OnlineBattleModal: React.FC<OnlineBattleModalProps> = ({
               <span className="rounded bg-amber-500 px-2.5 py-1 text-xs font-extrabold text-slate-950">
                 {matches}টি ম্যাচ
               </span>
-              <button
-                type="button"
-                onClick={() => updateMatches(matches - 1)}
-                className="flex-1 rounded bg-slate-800 py-1.5 text-xs font-bold"
-              >
+              <button type="button" onClick={() => setMatchesSafe(matches - 1)} className="flex-1 rounded bg-slate-800 py-1.5 text-xs font-bold">
                 −
               </button>
               <span className="px-2 text-xs font-extrabold">{matches}</span>
-              <button
-                type="button"
-                onClick={() => updateMatches(matches + 1)}
-                className="flex-1 rounded bg-slate-800 py-1.5 text-xs font-bold"
-              >
+              <button type="button" onClick={() => setMatchesSafe(matches + 1)} className="flex-1 rounded bg-slate-800 py-1.5 text-xs font-bold">
                 +
               </button>
-              <button
-                type="button"
-                onClick={() => updateMatches(matches + 10)}
-                className="rounded bg-indigo-600 px-2.5 py-1.5 text-xs font-extrabold text-white"
-              >
+              <button type="button" onClick={() => setMatchesSafe(matches + 10)} className="rounded bg-indigo-600 px-2.5 py-1.5 text-xs font-extrabold text-white">
                 +১০
               </button>
             </div>
           </div>
 
-          {/* 50 / 150 Arena Timer Lobby */}
-          <div className="space-y-3 rounded-xl border border-indigo-400/30 bg-[#171c36] p-3.5">
+          {/* Special Focus: Timer Select + Delete */}
+          <div className="space-y-2.5 rounded-xl border border-amber-400/35 bg-[#171c36] p-3.5">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-extrabold text-amber-300">
-                  {arenaCapacity} জন গ্রুপ লবি
-                </h3>
+                <p className="text-xs font-extrabold text-amber-300">বিশেষ গুরুত্ব: টাইমার সিলেক্ট ও ডিলিট</p>
                 <p className="text-[11px] text-slate-300">
-                  অটো-স্টার্ট টাইমার বাটন চাপুন — সিলেক্ট ও কাউন্টডাউন সাথে সাথে শুরু হবে
+                  {selectedTimer !== null ? `সিলেক্ট: ${selectedTimer}সে • কাউন্টডাউন: ${fmtTime(timerLeft)}` : 'টাইমার ডিলিট করা আছে'}
                 </p>
               </div>
-              <div className="flex gap-1">
-                {([50, 150] as ArenaCapacityOption[]).map((cap) => (
-                  <button
-                    key={cap}
-                    type="button"
-                    onClick={() => setArenaCapacity(cap)}
-                    className={`rounded-lg px-2.5 py-1 text-xs font-extrabold ${
-                      arenaCapacity === cap ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-200'
-                    }`}
-                  >
-                    {cap} জন
-                  </button>
-                ))}
-              </div>
+              <button
+                type="button"
+                onClick={handleDeleteTimer}
+                className="rounded-lg bg-rose-600 px-2.5 py-1.5 text-[11px] font-bold text-white"
+              >
+                🗑 টাইমার ডিলিট
+              </button>
             </div>
-
             <div className="grid grid-cols-3 gap-2">
-              {TIMERS.map((sec) => {
-                const active = timerSec === sec;
-                return (
-                  <button
-                    key={sec}
-                    type="button"
-                    onClick={() => selectArenaTimer(sec)}
-                    className={`rounded-xl py-2.5 text-xs font-extrabold transition ${
-                      active
-                        ? 'bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 shadow'
-                        : 'bg-slate-800/90 text-slate-100 hover:bg-slate-700'
-                    }`}
-                  >
-                    {sec}সে
-                  </button>
-                );
-              })}
+              {TIMERS.map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => handleTimerSelect(sec)}
+                  className={`rounded-xl py-2.5 text-xs font-extrabold ${
+                    selectedTimer === sec
+                      ? 'bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950'
+                      : 'bg-slate-800 text-slate-100'
+                  }`}
+                >
+                  {sec}সে
+                </button>
+              ))}
               <div className="flex items-center justify-center rounded-xl border border-slate-700 bg-black/50 font-mono text-xs font-extrabold text-amber-300">
-                ⏱ {formatCountdown(countdownLeft)}
+                ⏱ {fmtTime(timerLeft)}
               </div>
             </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setJoinedArena(true);
-                setTimerRunning(true);
-                onJoinGroupLobby?.(timerSec, arenaCapacity);
-              }}
-              className="w-full rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 py-3 text-xs font-extrabold text-slate-950"
-            >
-              {joinedArena ? '● যুক্ত আছেন' : '▶'} {arenaCapacity} জন লড়াইয়ে যোগ দিন • {timerSec}সে
-            </button>
           </div>
 
-          {/* Room Code Create / Join / Cancel */}
-          <div className="space-y-2.5 rounded-xl border border-indigo-400/25 bg-[#191f3d] p-3.5">
-            <p className="text-xs font-bold text-indigo-200">সরাসরি রুম কোড ও আমন্ত্রণ লিংক</p>
+          {/* Room Code */}
+          <div className="space-y-2 rounded-xl border border-indigo-400/25 bg-[#191f3d] p-3.5">
             <button
               type="button"
-              onClick={generateCode}
-              className="w-full rounded-xl bg-indigo-600 py-2.5 text-xs font-extrabold text-white hover:bg-indigo-500"
+              onClick={handleCreateRoom}
+              className="w-full rounded-xl bg-indigo-600 py-2.5 text-xs font-extrabold text-white"
             >
               + রুম তৈরি ও লিংক কপি
             </button>
-
             {roomCode && (
               <div className="space-y-2 rounded-xl border border-indigo-400/35 bg-black/45 p-3">
-                <div className="flex items-center justify-between text-[11px] text-slate-300">
-                  <span>রুম কোড • মেয়াদ: {formatCountdown(countdownLeft)}</span>
-                  <span className="rounded bg-amber-500/20 px-2 py-0.5 font-bold text-amber-200">
-                    সেটআপ: {matches}টি ম্যাচ
-                  </span>
-                </div>
                 <p className="font-mono text-xl font-black tracking-widest text-white">{roomCode}</p>
                 <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => copyValue(roomCode)}
-                    className="rounded-lg bg-slate-800 py-2 text-xs font-bold"
-                  >
+                  <button type="button" onClick={() => copyText(roomCode)} className="rounded-lg bg-slate-800 py-2 text-xs font-bold">
                     📋 কোড কপি
                   </button>
                   <button
                     type="button"
-                    onClick={() => copyValue(`?room=${roomCode}`)}
-                    className="rounded-lg bg-indigo-600 py-2 text-xs font-bold text-white"
+                    onClick={() => {
+                      onDeleteMatch?.(roomCode);
+                      onCancelRoom?.();
+                      setRoomCode(null);
+                    }}
+                    className="rounded-lg bg-rose-600 py-2 text-xs font-bold text-white"
                   >
-                    🔗 লিংক কপি করুন
+                    বাতিল
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={cancelRoom}
-                  className="w-full rounded-lg bg-rose-600 py-2 text-xs font-bold text-white"
-                >
-                  বাতিল
-                </button>
               </div>
             )}
-
             <div className="flex gap-2">
               <input
                 value={joinCode}
@@ -492,98 +412,97 @@ export const OnlineBattleModal: React.FC<OnlineBattleModalProps> = ({
             </div>
           </div>
 
-          {/* Online Players */}
+          {/* Players */}
           <div className="space-y-2 rounded-xl border border-slate-800 bg-[#171c36] p-3.5">
             <div className="flex items-center justify-between text-xs font-bold">
               <span>👥 সক্রিয় খেলোয়াড় • {players.length} জন</span>
-              <button
-                type="button"
-                onClick={() => onRefreshPlayers?.(searchQuery)}
-                className="rounded bg-slate-800 px-2.5 py-1 text-[11px]"
-              >
+              <button type="button" onClick={() => onRefreshPlayers?.(search)} className="rounded bg-slate-800 px-2.5 py-1 text-[11px]">
                 ↻ রিফ্রেশ
               </button>
             </div>
             <input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
               placeholder="বন্ধুর নাম বা #ট্যাগ দিয়ে খুঁজুন..."
               className="w-full rounded-lg border border-slate-700 bg-black/45 px-3 py-2 text-xs"
             />
-            {players.length === 0 ? (
-              <p className="rounded-lg bg-black/30 py-3 text-center text-xs text-slate-400">
-                এখনো অন্য কোনো খেলোয়াড় অনলাইনে নেই।
-              </p>
-            ) : (
-              players.map((p, i) => {
-                const id = p.playerId || p.id || String(i);
-                const invited = invitedTargets.includes(id);
-                return (
-                  <div key={id} className="flex items-center justify-between rounded-lg bg-black/40 px-3 py-2 text-xs">
-                    <span>{p.name || 'Player'}</span>
-                    <button
-                      type="button"
-                      disabled={invited}
-                      onClick={() => onInvitePlayer?.(id)}
-                      className="rounded bg-amber-500 px-2.5 py-1 font-bold text-slate-950 disabled:opacity-50"
-                    >
-                      {invited ? 'আমন্ত্রিত' : 'ইনভাইট'}
-                    </button>
-                  </div>
-                );
-              })
-            )}
+            {players.map((p, i) => {
+              const id = p.playerId || p.id || String(i);
+              const invited = invitedTargets.includes(id);
+              return (
+                <div key={id} className="flex items-center justify-between rounded-lg bg-black/40 px-3 py-2 text-xs">
+                  <span>{p.name || 'Player'}</span>
+                  <button
+                    type="button"
+                    disabled={invited}
+                    onClick={() => onInvitePlayer?.(id)}
+                    className="rounded bg-amber-500 px-2.5 py-1 font-bold text-slate-950 disabled:opacity-50"
+                  >
+                    {invited ? 'আমন্ত্রিত' : 'ইনভাইট'}
+                  </button>
+                </div>
+              );
+            })}
           </div>
 
-          {/* Labeled Emotes */}
-          <div className="space-y-2.5 rounded-xl border border-slate-800 bg-[#171c36] p-3.5">
+          {/* Emotes */}
+          <div className="space-y-2 rounded-xl border border-slate-800 bg-[#171c36] p-3.5">
             <div className="flex items-center justify-between text-xs font-bold">
-              <span>✨ ইমোজি ({LABELED_EMOTES.length})</span>
-              {copiedText && <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px]">{copiedText}</span>}
+              <span>✨ ইমোজি ({EMOTES.length})</span>
+              {copiedToast && <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px]">{copiedToast}</span>}
             </div>
-            {emoteBanner && (
+            {emoteToast && (
               <div className="rounded-lg border border-amber-400/35 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-200">
-                {emoteBanner}
+                {emoteToast}
               </div>
             )}
             <div className="grid grid-cols-2 gap-2">
-              {LABELED_EMOTES.map((em) => (
+              {EMOTES.map((em) => (
                 <button
                   key={em.label}
                   type="button"
-                  onClick={() => sendEmote(em.icon, em.label)}
-                  className="flex items-center justify-center gap-2 rounded-xl border border-slate-700/80 bg-black/45 py-2.5 text-xs font-bold hover:border-amber-400/60"
+                  onClick={() => {
+                    setEmoteToast(`আপনি পাঠিয়েছেন ${em.label}`);
+                    onSendLobbyEmote?.(em.icon);
+                  }}
+                  className="flex items-center justify-center gap-2 rounded-xl border border-slate-700/80 bg-black/45 py-2.5 text-xs font-bold"
                 >
-                  <span className="text-base">{em.icon}</span>
+                  <span>{em.icon}</span>
                   <span>{em.label}</span>
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Lobby Text Chat */}
+          {/* Lobby Chat + Assistant */}
           <div className="space-y-2.5 rounded-xl border border-slate-800 bg-[#171c36] p-3.5">
-            <button
-              type="button"
-              onClick={() => setChatOpen((v) => !v)}
-              className="flex w-full items-center justify-between text-xs font-bold"
-            >
-              <span>💬 লবি টেক্সট চ্যাট</span>
-              <span>{chatOpen ? '▲' : '▼'}</span>
-            </button>
+            <div className="flex items-center justify-between text-xs font-bold">
+              <button type="button" onClick={() => setChatOpen((v) => !v)}>
+                💬 লবি টেক্সট চ্যাট {chatOpen ? '▲' : '▼'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAssistantEnabled((v) => !v)}
+                className={`rounded px-2.5 py-1 text-[11px] ${
+                  assistantEnabled ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300'
+                }`}
+              >
+                🤖 অ্যাসিস্ট্যান্ট: {assistantEnabled ? 'চালু' : 'বন্ধ'}
+              </button>
+            </div>
             {chatOpen && (
               <>
                 <div className="max-h-48 space-y-2 overflow-y-auto rounded-xl bg-black/45 p-3">
                   {messages.length === 0 ? (
                     <p className="py-5 text-center text-xs text-slate-400">
-                      অনলাইনে থাকা বন্ধুদের সাথে এখান থেকে বার্তা পাঠান...
+                      একা থাকলে মেসেজ অ্যাসিস্ট্যান্ট সাথে সাথে উত্তর দেবে...
                     </p>
                   ) : (
                     messages.map((m) => (
                       <div key={m.id} className="rounded-lg border border-indigo-400/20 bg-[#1c2344] p-2.5 text-xs">
                         <div className="mb-1 flex items-center justify-between text-[11px] text-emerald-300">
                           <span className="font-bold">
-                            {m.sender} {playerTag} {m.time}
+                            {m.sender} {m.isMe ? tag : ''} {m.time}
                           </span>
                           {m.isMe && (
                             <div className="flex gap-2">
@@ -600,7 +519,7 @@ export const OnlineBattleModal: React.FC<OnlineBattleModalProps> = ({
                                 type="button"
                                 onClick={() => {
                                   onDeleteLobbyMessage?.(m.id);
-                                  setLocalMessages((prev) => prev.filter((x) => x.id !== m.id));
+                                  setLocalMsgs((prev) => prev.filter((x) => x.id !== m.id));
                                 }}
                               >
                                 🗑
@@ -621,9 +540,7 @@ export const OnlineBattleModal: React.FC<OnlineBattleModalProps> = ({
                                 const t = editingText.trim();
                                 if (t) {
                                   onEditLobbyMessage?.(m.id, t);
-                                  setLocalMessages((prev) =>
-                                    prev.map((x) => (x.id === m.id ? { ...x, text: t } : x))
-                                  );
+                                  setLocalMsgs((prev) => prev.map((x) => (x.id === m.id ? { ...x, text: t } : x)));
                                 }
                                 setEditingId(null);
                               }}
@@ -644,15 +561,11 @@ export const OnlineBattleModal: React.FC<OnlineBattleModalProps> = ({
                   <input
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && sendChat()}
+                    onKeyDown={(e) => e.key === 'Enter' && handleSendChat()}
                     placeholder="এখানে মেসেজ লিখুন..."
                     className="flex-1 rounded-xl border border-slate-700 bg-black/50 px-3 py-2 text-xs text-white"
                   />
-                  <button
-                    type="button"
-                    onClick={sendChat}
-                    className="rounded-xl bg-slate-800 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-600"
-                  >
+                  <button type="button" onClick={handleSendChat} className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white">
                     ➤ পাঠান
                   </button>
                 </div>
